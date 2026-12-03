@@ -6,8 +6,8 @@ import {
 } from '../audit-log/audit-log.constants';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import {
-  createOAuthState,
   createPkcePair,
+  createSecureOAuthState,
 } from '../integrations/zalo/zalo-pkce.util';
 import { ZaloOAuthClient } from '../integrations/zalo/zalo-oauth.client';
 import type { ZaloTokenResponse } from '../integrations/zalo/zalo.types';
@@ -63,7 +63,9 @@ export class OaConnectionsService {
     }
 
     const now = new Date();
-    const state = createOAuthState();
+    // State là định danh duy nhất của lần kết nối (cả callback lẫn token-webhook
+    // đều tra theo nó) nên dùng bản 128-bit ngẫu nhiên, không đoán được.
+    const state = createSecureOAuthState();
     const { codeVerifier, codeChallenge } = createPkcePair();
     const expiresAt = new Date(now.getTime() + OAUTH_STATE_TTL_MS);
 
@@ -140,6 +142,27 @@ export class OaConnectionsService {
     return { attempt, connection };
   }
 
+  /** A consumed attempt whose OA is currently CONNECTED — side-effect free. */
+  private async findCompletedConnection(state: string) {
+    const attempt = await this.prismaService.oaOAuthAttempt.findFirst({
+      where: { state, consumedAt: { not: null } },
+      select: {
+        workspaceOa: {
+          select: {
+            workspaceId: true,
+            connection: { select: { status: true } },
+          },
+        },
+      },
+    });
+
+    if (attempt?.workspaceOa.connection?.status !== 'CONNECTED') {
+      return null;
+    }
+
+    return { workspaceOa: { workspaceId: attempt.workspaceOa.workspaceId } };
+  }
+
   async handleOAuthCallback(params: {
     code?: string;
     state?: string;
@@ -152,6 +175,13 @@ export class OaConnectionsService {
 
     const resolved = await this.resolveActiveAttempt(state);
     if (!resolved) {
+      // Reload/back-forward on the callback URL (or a duplicate Zalo redirect):
+      // the code is single-use and already consumed, but if this exact attempt
+      // did connect the OA, report success instead of a misleading error.
+      const completed = await this.findCompletedConnection(state);
+      if (completed) {
+        return completed;
+      }
       throw new BadRequestException('Invalid or expired OAuth state');
     }
     const { attempt, connection } = resolved;

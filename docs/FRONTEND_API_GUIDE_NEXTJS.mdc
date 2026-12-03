@@ -727,6 +727,7 @@ Alias tương thích doc cũ: `/settings/oa` → redirect sang `/app/settings/oa
 | `ZALO_OAUTH_REDIRECT_URI` | Callback **API** (Zalo gọi) | `https://api.comvia.cloud/api/v1/oa/auth/callback` |
 | `COMVIA_APP_BASE_URL` | Origin **frontend** để build URL sau OAuth và email invitation | `https://app.comvia.cloud` |
 | `ZALO_OAUTH_SUCCESS_REDIRECT_URL` | **Chỉ fallback** nếu không build URL động `/app/w/{id}/oa` | `https://app.comvia.cloud/app/settings/oa` |
+| `ZALO_OAUTH_RELAY_ENABLED` | Mặc định `true`: `redirect_uri` là relay `id.onweb.asia` (gắn `source` + `code_verifier`). Đặt `false` cùng lúc đổi `ZALO_OAUTH_REDIRECT_URI` sang callback API ở dòng trên khi Zalo redirect thẳng về Comvia | `false` |
 | Zalo app credentials | `app_id`, secret, PKCE | Zalo Developer Console |
 
 **Deprecated / tránh:** redirect mặc định duy nhất tới `https://app.comvia.cloud/settings/oa` (thiếu prefix `/app` và thiếu `workspaceId`) — FE production không dùng route đó làm trang đích cuối.

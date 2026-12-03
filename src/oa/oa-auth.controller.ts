@@ -63,6 +63,8 @@ export class OaAuthController {
     @Query('code') code: string | undefined,
     @Query('state') state: string | undefined,
     @Query('oa_id') oaId: string | undefined,
+    @Query('error') oauthError: string | undefined,
+    @Query('error_description') oauthErrorDescription: string | undefined,
     @Res() res: Response,
   ) {
     const appBaseUrl =
@@ -73,6 +75,16 @@ export class OaAuthController {
       `${appBaseUrl}/app/settings/oa`;
 
     try {
+      // User denied the permission screen (or Zalo rejected the request): there
+      // is no code to exchange, so go straight to the error redirect.
+      if (oauthError && !code) {
+        throw new BadRequestException(
+          (
+            oauthErrorDescription || `Zalo authorization failed: ${oauthError}`
+          ).slice(0, 200),
+        );
+      }
+
       const updated = await this.oaConnectionsService.handleOAuthCallback({
         code,
         state,

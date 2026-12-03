@@ -10,6 +10,13 @@ export default registerAs('zalo', () => ({
     'https://id.onweb.asia/v1/zalo/auth/call-back',
   /** Query marker allowing the OAuth relay to recognize callbacks from Comvia. */
   oauthRelaySource: process.env.ZALO_OAUTH_RELAY_SOURCE || 'comvia',
+  /**
+   * true (default): redirect_uri is the id.onweb.asia relay, so `source` and
+   * `code_verifier` are appended to it. Set ZALO_OAUTH_RELAY_ENABLED=false
+   * together with ZALO_OAUTH_REDIRECT_URI=<api>/api/v1/oa/auth/callback once
+   * Zalo redirects straight to Comvia: the verifier then stays in the DB only.
+   */
+  oauthRelayEnabled: process.env.ZALO_OAUTH_RELAY_ENABLED !== 'false',
   /** Frontend origin — used to build /app/w/{workspaceId}/oa after OAuth. */
   comviaAppBaseUrl: process.env.COMVIA_APP_BASE_URL || DEFAULT_APP_BASE_URL,
   /** Fallback only when workspaceId cannot be resolved from OAuth state. */

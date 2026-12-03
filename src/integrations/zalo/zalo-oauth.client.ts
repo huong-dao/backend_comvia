@@ -26,14 +26,19 @@ export class ZaloOAuthClient {
     state: string;
   }): string {
     const callbackUrl = new URL(this.redirectUri);
-    callbackUrl.searchParams.set(
-      'source',
-      this.configService.getOrThrow<string>('zalo.oauthRelaySource'),
-    );
-    // id.onweb.asia tự đổi code lấy access_token thay Comvia (xem oa-auth.controller.ts
-    // token-webhook) — nó cần đúng code_verifier khớp code_challenge dưới đây để Zalo
-    // chấp nhận PKCE; Comvia là nơi duy nhất giữ verifier nên phải chuyển qua redirect_uri.
-    callbackUrl.searchParams.set('code_verifier', params.codeVerifier);
+    // Chế độ relay: id.onweb.asia tự đổi code lấy access_token thay Comvia (xem
+    // oa-auth.controller.ts token-webhook) — nó cần đúng code_verifier khớp
+    // code_challenge dưới đây để Zalo chấp nhận PKCE; Comvia là nơi duy nhất giữ
+    // verifier nên phải chuyển qua redirect_uri.
+    // Chế độ direct (Zalo redirect thẳng về GET /oa/auth/callback): Comvia tự đổi
+    // code bằng verifier đã lưu DB, nên KHÔNG đưa verifier lên URL.
+    if (this.configService.getOrThrow<boolean>('zalo.oauthRelayEnabled')) {
+      callbackUrl.searchParams.set(
+        'source',
+        this.configService.getOrThrow<string>('zalo.oauthRelaySource'),
+      );
+      callbackUrl.searchParams.set('code_verifier', params.codeVerifier);
+    }
 
     const query = new URLSearchParams({
       app_id: this.appId,

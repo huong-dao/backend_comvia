@@ -211,6 +211,40 @@ describe('OaConnectionsService (OaOAuthAttempt refactor)', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('reports success for a replayed callback whose attempt already connected the OA', async () => {
+      oaOAuthAttempt.findFirst
+        .mockResolvedValueOnce(null) // no active attempt
+        .mockResolvedValueOnce({
+          workspaceOa: {
+            workspaceId: 'ws-1',
+            connection: { status: 'CONNECTED' },
+          },
+        });
+
+      const result = await service.handleOAuthCallback({
+        code: 'used',
+        state: 'state',
+      });
+
+      expect(result.workspaceOa.workspaceId).toBe('ws-1');
+      expect(zaloOAuthClient.exchangeAuthorizationCode).not.toHaveBeenCalled();
+    });
+
+    it('does not report success for a consumed attempt when the OA is not connected', async () => {
+      oaOAuthAttempt.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          workspaceOa: {
+            workspaceId: 'ws-1',
+            connection: { status: 'DISCONNECTED' },
+          },
+        });
+
+      await expect(
+        service.handleOAuthCallback({ code: 'used', state: 'state' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('throws when the attempt is valid but its connection row is gone', async () => {
       workspaceOaConnection.findUnique.mockResolvedValue(null);
 

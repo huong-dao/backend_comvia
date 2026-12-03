@@ -9,6 +9,16 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 | SUB-01 | PO request 2026-11-23 | Quản lý Subscription (gói, mua QR Pay2S, chặn gửi tin khi hết hạn, email nhắc) | — | — | Đã deploy lên server (dev xác nhận 2026-11-23; code ở commit `35452c2` trên `dev2`, kèm migration `20261123100000_subscriptions`). FE đã tích hợp (FE commit `ba5a7f3` nhánh `dev`, chưa smoke với server thật). Không chạy smoke test mua gói thật (quyết định dev 2026-11-23), thay bằng theo dõi, xem `docs/handoff/sub-01-monitoring-runbook.md`. Còn lại: cấp gói cho workspace cũ, deploy đợt `PAY2S_UNAVAILABLE`, chốt các điểm FE nêu |
 | TPLLIB-01 | PO request 2026-11-25 | Thư viện mẫu tin (Admin CRUD mẫu + danh mục; user xem/lọc/dùng để điền sẵn; ẩn với STAFF) | — | — | Code + docs + FE handoff xong trên `dev2`; migration `20261125100000_template_library` chưa deploy |
 | PUBLIC-TPL-01 | PO request 2026-11-25 | Public API đọc template bằng API key (list + detail, BR-PUBLICAPI-02) | — | — | Code + docs xong trên `dev2`; chưa deploy |
+| OA-DIRECT-01 | User request 2026-12-03 | Zalo redirect thẳng về Comvia (`GET /oa/auth/callback`), bỏ phụ thuộc relay `id.onweb.asia` | — | — | Code + test + docs xong trên `dev2`; chưa deploy, chưa đổi redirect URI trên Zalo Console |
+
+### OA-DIRECT-01 — handoff (BE, 2026-12-03)
+
+- **Phạm vi:** callback `GET /api/v1/oa/auth/callback` dùng được làm redirect URI trực tiếp của Zalo. Thêm env `ZALO_OAUTH_RELAY_ENABLED` (mặc định `true` = hành vi cũ qua id.onweb; `false` = direct, không đưa `code_verifier` lên URL). `state` đổi sang 128-bit ngẫu nhiên. Callback xử lý `error` từ Zalo và callback gọi lại sau khi đã kết nối. `token-webhook` giữ nguyên để rollback.
+- **Cutover (chưa làm):** (1) deploy `dev2`; (2) dev bên cũ tắt id.onweb; (3) đăng ký `https://api.comvia.cloud/api/v1/oa/auth/callback` làm redirect URL trên Zalo Console; (4) cùng lúc đặt `ZALO_OAUTH_REDIRECT_URI` = URL đó và `ZALO_OAUTH_RELAY_ENABLED=false`, restart; (5) kết nối thử một OA thật. Rollback: trả hai env về giá trị cũ và đăng ký lại URL id.onweb.
+- **Lưu ý:** link kết nối tạo trước cutover mang `redirect_uri` id.onweb nên sẽ hỏng sau khi đổi URL trên Zalo; user chỉ cần bấm Kết nối lại.
+- **Checks:** `npx jest src/oa src/integrations/zalo` 8 suites/50 tests PASS; `npm run build` PASS; eslint file production và spec mới sạch (`oa-connections.service.spec.ts` còn 30 lỗi `no-unsafe-*` có từ trước). Chưa chạy `test:e2e`, chưa chạy với Zalo thật.
+- **Chưa xử lý (ngoài phạm vi):** `getOaInfo` lỗi vẫn đặt CONNECTED; `OaTokenService.getValidAccessToken` không tự refresh khi status đã `TOKEN_EXPIRED` và không chống refresh đồng thời.
+- **Owner:** BE → DevOps + dev hệ thống cũ. **Next:** deploy `dev2` rồi thực hiện cutover ở trên.
 
 ### TPLLIB-01 — handoff (BE, 2026-11-25)
 
