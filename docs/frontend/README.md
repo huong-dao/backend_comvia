@@ -18,7 +18,7 @@
 
 ## Quy tắc nhận yêu cầu
 
-10. [FE — Trạng thái "Đã nhận" của tin ZNS (ZNS-DELIVERED-01) — 2026-12-03](./fe-zns-delivered-2026-12-03.md): `providerDeliveredAt` bắt đầu có giá trị khi Zalo báo tin đã tới điện thoại; `null` là chưa xác nhận, không phải lỗi.
+10. [FE — Việc cần làm sau thay đổi OA/Zalo — 2026-12-03](./fe-oa-zalo-2026-12-03.md): **chỉ việc FE phải làm** — không khóa gửi khi OA `TOKEN_EXPIRED`, mã lỗi `OA_TOKEN_REFRESH_FAILED`, hiển thị "Đã nhận" (`providerDeliveredAt`), trang kết quả kết nối OA.
 
 - Chỉ triển khai thay đổi API sau khi BE phát hành handoff có task ID, role, request/response, validation và acceptance criteria.
 - Không tự thêm endpoint, field, quyền hoặc state machine chưa có trong guide.

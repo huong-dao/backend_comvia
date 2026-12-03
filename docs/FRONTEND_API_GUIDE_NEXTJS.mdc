@@ -695,6 +695,9 @@ Route: `/app/w/[workspaceId]/oa` (`app/app/w/[workspaceId]/oa/page.tsx`).
 
 - Đọc `status=success|error` (và optional `message`).
 - Thông báo kết quả, gọi `GET /workspaces/:workspaceId/oa/status`, `router.replace` về URL sạch (không còn query).
+- Từ 2026-12-03 Zalo redirect thẳng về BE (không qua `id.onweb.asia`); BE lưu token **trước** khi redirect, nên với `status=success` thì `GET .../oa/status` trả `CONNECTED` ngay — không cần chờ/poll.
+- `message` (khi `status=error`) là chuỗi **tiếng Anh** cho support, ví dụ `Invalid or expired OAuth state`, `Zalo authorization failed: access_denied` (user bấm hủy trên Zalo), `Could not identify the Zalo OA that was authorized; please connect again`. FE hiển thị câu chung tiếng Việt (ví dụ "Kết nối OA chưa thành công, vui lòng thử lại") và chỉ đưa `message` vào phần chi tiết nếu muốn.
+- `oaName` trong status có thể `null` (Zalo không trả tên OA) → hiển thị tên trong hồ sơ OA hoặc `oaId`.
 
 ---
 
@@ -766,11 +769,14 @@ Chưa kết nối:
 }
 ```
 
-Các trạng thái FE cần xử lý UI:
-- `NOT_CONNECTED` — hiện nút "Kết nối Zalo OA"
-- `CONNECTED` — cho phép template/messaging
-- `TOKEN_EXPIRED` — hiện nút "Kết nối lại" (gọi lại `POST connect`)
-- `DISCONNECTED` — đã ngắt kết nối thủ công
+Các trạng thái FE cần xử lý UI (cập nhật 2026-12-03, OA-REFRESH-01):
+
+| `status` | Cho gửi tin / chạy / tiếp tục campaign? | Hiển thị |
+|---|---|---|
+| `CONNECTED` | Có | Bình thường |
+| `TOKEN_EXPIRED`, `CONNECTION_ERROR` | **Có** — BE tự dùng refresh token lấy token mới rồi gửi tiếp; chỉ khi Zalo từ chối mới trả `OA_TOKEN_EXPIRED` | Cảnh báo + nút "Kết nối lại" (gọi lại `POST connect`), nhưng **không** khóa nút Gửi/Chạy/Tiếp tục |
+| `NOT_CONNECTED`, `RECONNECT_REQUIRED` | Không (BE trả `OA_NOT_CONNECTED`) | Nút "Kết nối Zalo OA" / "Kết nối lại" |
+| `DISCONNECTED` | Không (BE trả `OA_NOT_CONNECTED`) | Đã ngắt kết nối thủ công; nút "Kết nối Zalo OA" |
 
 ### 6.4 Disconnect OA
 
@@ -974,7 +980,7 @@ Auth/Role: `OWNER` hoặc `MEMBER` + workspace context.
 - `POST /workspaces/:workspaceId/campaigns/:campaignId/retry` — body `{ "rowIds": ["..."] }` (chỉ rows `FAILED`, trừ ví lại, trả response queue tương tự). Trả `400` khi campaign đang tạm dừng vì OA mất kết nối hoặc subscription hết hạn (xem `resume` bên dưới); cũng kiểm tra subscription còn hạn (`SUBSCRIPTION_REQUIRED` / `SUBSCRIPTION_EXPIRED`, mục 9B.6).
 - `POST /workspaces/:workspaceId/campaigns/:campaignId/resume` — không có body. Tiếp tục campaign đang `PAUSED` với `pauseReason = "OA_DISCONNECTED"` hoặc `"SUBSCRIPTION_EXPIRED"` (xem mục "Tạm dừng tự động (`pauseReason`)" bên dưới). Dùng lại run cũ, **không trừ ví lần nữa**. Response `{ "campaignId": "...", "status": "RUNNING", "runId": "..." }`. Lỗi `400`:
   - Campaign không `PAUSED` hoặc `pauseReason` không thuộc hai giá trị trên: `{ "message": "Campaign is not paused because of a disconnected OA or an expired subscription" }`.
-  - `pauseReason = "OA_DISCONNECTED"` mà OA vẫn chưa `CONNECTED`: `{ "code": "OA_NOT_CONNECTED", "message": "Official Account chưa kết nối với Zalo. ..." }` (message tiếng Việt, hiển thị trực tiếp được). FE nên điều hướng user tới trang kết nối OA.
+  - `pauseReason = "OA_DISCONNECTED"` mà OA đang `NOT_CONNECTED`/`DISCONNECTED`/`RECONNECT_REQUIRED`: `{ "code": "OA_NOT_CONNECTED", "message": "Official Account chưa kết nối với Zalo. ..." }` (message tiếng Việt, hiển thị trực tiếp được). FE nên điều hướng user tới trang kết nối OA. Từ 2026-12-03, OA `TOKEN_EXPIRED`/`CONNECTION_ERROR` **được** resume: run chạy lại, BE thử refresh token; nếu vẫn không được thì campaign lại `PAUSED` với `OA_DISCONNECTED`.
   - `pauseReason = "SUBSCRIPTION_EXPIRED"` mà subscription vẫn không còn hạn: `{ "code": "SUBSCRIPTION_EXPIRED" | "SUBSCRIPTION_REQUIRED", "message": "..." }` (mục 9B.6). FE điều hướng user tới trang mua/gia hạn gói.
   - Workspace không `ACTIVE`, hoặc không còn dòng `PENDING` để tiếp tục.
 
@@ -1085,7 +1091,7 @@ Base:
 
 Backend gọi API Zalo `POST https://business.openapi.zalo.me/message/template`, tự refresh access token nếu sắp hết hạn.
 
-**Ngữ nghĩa provider:** response `SUCCESS`/`providerMessageId` chỉ nghĩa Zalo đã tiếp nhận request (`error = 0`, có `msg_id`); không phải xác nhận người nhận đã nhận tin. BE-07 lưu `providerSentAt` và quota nếu Zalo trả về. Từ 2026-12-03 (ZNS-DELIVERED-01) Zalo gửi biên nhận đã nhận tin thẳng về Comvia; khi có, BE điền `providerDeliveredAt` (xem [fe-zns-delivered-2026-12-03.md](frontend/fe-zns-delivered-2026-12-03.md)). Browser không gọi webhook và không có secret ở browser. Chi tiết provider: [Zalo ZNS provider conformance](./architecture/zalo-zns-provider-conformance-2026-10-27.md).
+**Ngữ nghĩa provider:** response `SUCCESS`/`providerMessageId` chỉ nghĩa Zalo đã tiếp nhận request (`error = 0`, có `msg_id`); không phải xác nhận người nhận đã nhận tin. BE-07 lưu `providerSentAt` và quota nếu Zalo trả về. Từ 2026-12-03 (ZNS-DELIVERED-01) Zalo gửi biên nhận đã nhận tin thẳng về Comvia; khi có, BE điền `providerDeliveredAt` (xem [fe-oa-zalo-2026-12-03.md](frontend/fe-oa-zalo-2026-12-03.md)). Browser không gọi webhook và không có secret ở browser. Chi tiết provider: [Zalo ZNS provider conformance](./architecture/zalo-zns-provider-conformance-2026-10-27.md).
 
 **Điều kiện gửi thành công:**
 - OA `CONNECTED`
@@ -1176,7 +1182,7 @@ Provider fields có thể dùng trong mỗi MessageLog:
 - `providerMessageId`: mã đối soát `msg_id` của Zalo.
 - `providerTrackingId`: tracking ID chữ/số do BE gửi, tối đa 48 ký tự.
 - `providerSentAt`: thời điểm server Zalo bắt đầu gửi, hoặc `null` khi Zalo không trả field này.
-- `providerDeliveredAt`: thời điểm Zalo xác nhận tin đã tới Zalo Mobile của người nhận (sự kiện webhook `user_received_message`, ZNS-DELIVERED-01 từ 2026-12-03, có dữ liệu sau khi triển khai). `null` = chưa có xác nhận, **không** phải gửi thất bại. Chi tiết: [fe-zns-delivered-2026-12-03.md](frontend/fe-zns-delivered-2026-12-03.md).
+- `providerDeliveredAt`: thời điểm Zalo xác nhận tin đã tới Zalo Mobile của người nhận (sự kiện webhook `user_received_message`, ZNS-DELIVERED-01 từ 2026-12-03, có dữ liệu sau khi triển khai). `null` = chưa có xác nhận, **không** phải gửi thất bại. Chi tiết: [fe-oa-zalo-2026-12-03.md](frontend/fe-oa-zalo-2026-12-03.md).
 - `providerQuotaDaily` và `providerQuotaRemaining`: snapshot quota Zalo lúc request được chấp nhận, có thể `null`.
 
 ## 9) Wallet & Topup (Pay2S thật — không còn mock)
@@ -1558,6 +1564,7 @@ Các API gửi tin trả `400` với body chuẩn của mục 8.1:
 - **Campaign đang chạy mà hết hạn giữa chừng:** campaign chuyển `PAUSED` với `pauseReason: "SUBSCRIPTION_EXPIRED"`, các dòng còn lại giữ `PENDING` và tiền đã giữ không đổi. Sau khi gia hạn, gọi `POST /workspaces/:workspaceId/campaigns/:campaignId/resume` (hoặc `execute`, tự chuyển sang resume) để chạy tiếp mà không bị trừ tiền lần nữa. Hết hạn mà gọi resume → `400` `SUBSCRIPTION_EXPIRED`.
 - **Campaign đang `PAUSED` vì hết hạn thì `retry` / `reconcile` bị chặn** bằng `400` có `message` là **chuỗi tiếng Anh, không có `code`** ("Campaign is paused because the subscription expired; renew it and resume first"). FE **không dựa vào lỗi này**: khi campaign có `pauseReason: "SUBSCRIPTION_EXPIRED"`, ẩn/disable nút Retry, Reconcile và hiển thị nút Resume (chỉ bật khi `GET /subscriptions/current` có `canSend=true`; `execute` cũng tự chuyển sang resume).
 - `pauseReason` chỉ có một giá trị tại một thời điểm: `OA_DISCONNECTED` (phải kết nối lại OA rồi resume) hoặc `SUBSCRIPTION_EXPIRED` (phải gia hạn rồi resume). FE hiển thị lý do và hướng dẫn tương ứng.
+- Ngoại lệ của `OA_DISCONNECTED` (từ 2026-12-03): nếu `failureReason` của các dòng `PENDING` bắt đầu bằng `"OA_TOKEN_REFRESH_FAILED:"` thì OA **vẫn kết nối**, chỉ là lúc đó không gọi được Zalo để làm mới token → báo "Zalo tạm thời lỗi, bấm Tiếp tục để chạy lại", **không** dẫn user đi kết nối lại.
 
 ### 9B.7 Email nhắc
 Backend tự gửi email cho owner (không có API FE): (1) subscription còn ≤ N ngày (N = "số ngày nhắc" ở Cấu hình chung, mặc định 7; mỗi kỳ nhắc 1 lần, không nhắc nếu đã mua cộng dồn kỳ nối tiếp); (2) ví còn ≤ ngưỡng sau một giao dịch (tối đa 1 email/ngày theo giờ Việt Nam). Link trong email trỏ `/app/subscription` và `/app/wallet` của `COMVIA_APP_BASE_URL` — FE cần có route tương ứng hoặc báo BE đổi đường dẫn.
