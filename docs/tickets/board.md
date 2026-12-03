@@ -12,6 +12,7 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 | OA-DIRECT-01 | User request 2026-12-03 | Zalo redirect thẳng về Comvia (`GET /oa/auth/callback`), bỏ phụ thuộc relay `id.onweb.asia` | — | — | Code + test + docs xong trên `dev2`; chưa deploy, chưa đổi redirect URI trên Zalo Console |
 | OA-REFRESH-01 | User request 2026-12-03 | Tự kết nối lại OA bằng refresh token khi gửi tin (kể cả OA đang `TOKEN_EXPIRED`), chống refresh đồng thời | — | Có (độc lập OA-DIRECT-01) | Code + test + docs xong trên `dev2`; chưa deploy |
 | OA-INFO-01 | User request 2026-12-03 | Kết nối OA không còn ghi `oaId` giả khi `getOaInfo` lỗi | — | Có | Code + test + docs xong trên `dev2`; chưa deploy |
+| SITE-VERIFY-01 | User request 2026-12-03 | Phục vụ file xác minh domain Zalo ở gốc `https://api.comvia.cloud/<file>.html` từ thư mục `site-verification/` (commit trong repo; `index: false`, bỏ dotfile) | — | Có | Code xong trên `dev2`; kiểm tra bằng app Nest tối giản cùng cấu hình (file 200 `text/html`, `/` và file lạ 404, route `/api/v1` bình thường), chưa chạy app thật local vì thiếu env Pay2S. **Next:** deploy `dev2`, mở `https://api.comvia.cloud/zalo_verifierSEQ54vdN3nvEqvv5pDWfH1htyd_sY2GWDZO.html` thấy 200 rồi bấm xác minh trên Zalo. Lưu ý: `npm run build` ra `dist/src/main.js`, script `start:prod` (`node dist/main`) không khớp, cần kiểm tra lệnh chạy trên server (có từ trước) |
 
 ### OA-INFO-01 — handoff (BE, 2026-12-03)
 

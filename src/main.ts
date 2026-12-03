@@ -13,6 +13,13 @@ async function bootstrap() {
     prefix: '/public/', // URL sẽ là http://localhost:3000/public/qrcodes/file.png
   });
   // ------------------------------------------
+  // Site-verification files (e.g. Zalo domain verification) must live at the
+  // domain root: https://api.comvia.cloud/<file>.html. Only files committed in
+  // site-verification/ are exposed; no directory index, no dotfiles.
+  app.useStaticAssets(join(process.cwd(), 'site-verification'), {
+    index: false,
+    dotfiles: 'ignore',
+  });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
