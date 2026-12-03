@@ -119,6 +119,31 @@ export class OaConnectionsService {
     return attempt?.workspaceOa.workspaceId ?? null;
   }
 
+  /** Diagnostic only: why an OAuth state is (not) usable, for callback logs. */
+  async describeOAuthState(state: string | undefined): Promise<string> {
+    if (!state) {
+      return 'missing';
+    }
+    try {
+      const attempt = await this.prismaService.oaOAuthAttempt.findFirst({
+        where: { state },
+        select: { consumedAt: true, expiresAt: true, createdAt: true },
+      });
+      if (!attempt) {
+        return 'not_found';
+      }
+      if (attempt.consumedAt) {
+        return `consumed_at=${attempt.consumedAt.toISOString()}`;
+      }
+      if (attempt.expiresAt <= new Date()) {
+        return `expired_at=${attempt.expiresAt.toISOString()}`;
+      }
+      return `active(created_at=${attempt.createdAt.toISOString()})`;
+    } catch (error) {
+      return `lookup_failed(${String(error)})`;
+    }
+  }
+
   /** Finds the still-valid attempt for `state` and the connection row it belongs to. */
   private async resolveActiveAttempt(state: string) {
     const attempt = await this.prismaService.oaOAuthAttempt.findFirst({

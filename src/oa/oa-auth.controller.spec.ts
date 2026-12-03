@@ -2,12 +2,14 @@ import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OaAuthController } from './oa-auth.controller';
 import { OaConnectionsService } from './oa-connections.service';
+import { describeOAuthCallbackQuery } from './oa-auth.controller';
 
 describe('OaAuthController token webhook', () => {
   const oaConnectionsService = {
     handleOAuthCallback: jest.fn(),
     handleTokenWebhook: jest.fn(),
     resolveWorkspaceIdByOAuthState: jest.fn(),
+    describeOAuthState: jest.fn().mockResolvedValue('not_found'),
   };
   const configService = {
     get: jest.fn(),
@@ -71,6 +73,12 @@ describe('OaAuthController token webhook', () => {
         query.oaId,
         query.error,
         query.errorDescription,
+        {
+          ...(query.code ? { code: query.code } : {}),
+          ...(query.state ? { state: query.state } : {}),
+          ...(query.oaId ? { oa_id: query.oaId } : {}),
+          ...(query.error ? { error: query.error } : {}),
+        },
         res as never,
       );
 
@@ -131,5 +139,29 @@ describe('OaAuthController token webhook', () => {
       ),
     ).rejects.toThrow(BadRequestException);
     expect(oaConnectionsService.handleTokenWebhook).not.toHaveBeenCalled();
+  });
+
+  describe('describeOAuthCallbackQuery', () => {
+    it('never prints the authorization code and only a prefix of the state', () => {
+      const line = describeOAuthCallbackQuery({
+        code: 'secret-authorization-code',
+        state: '87465a9bbfa3697155d4c2b8a309823d',
+        oa_id: '123',
+        code_challenge: 'abc',
+      });
+
+      expect(line).not.toContain('secret-authorization-code');
+      expect(line).toContain('code=present(len 25)');
+      expect(line).toContain('state=87465a9b…(len 32)');
+      expect(line).not.toContain('a309823d');
+      expect(line).toContain('oa_id=123');
+      expect(line).toContain('other=[code_challenge]');
+    });
+
+    it('reports a missing state explicitly', () => {
+      expect(describeOAuthCallbackQuery({ code: 'c', oa_id: '1' })).toContain(
+        'state=missing',
+      );
+    });
   });
 });

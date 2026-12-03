@@ -5,7 +5,9 @@ import {
   Get,
   Headers,
   HttpCode,
+  HttpException,
   HttpStatus,
+  Logger,
   Post,
   Query,
   Res,
@@ -22,8 +24,36 @@ import {
 import { OaConnectionsService } from './oa-connections.service';
 import { ZaloTokenWebhookDto } from './dto/zalo-token-webhook.dto';
 
+/**
+ * Safe one-line summary of what Zalo put on the callback URL: the
+ * authorization code is reduced to its length, the state to a prefix, and
+ * unknown parameters to their names only.
+ */
+export function describeOAuthCallbackQuery(
+  query: Record<string, unknown> | undefined,
+): string {
+  const q = query ?? {};
+  const text = (value: unknown) =>
+    typeof value === 'string' ? value.slice(0, 200) : undefined;
+  const code = text(q.code);
+  const state = text(q.state);
+  const known = ['code', 'state', 'oa_id', 'error', 'error_description'];
+  const others = Object.keys(q).filter((key) => !known.includes(key));
+  return [
+    `keys=[${Object.keys(q).join(',')}]`,
+    `code=${code ? `present(len ${code.length})` : 'missing'}`,
+    `state=${state ? `${state.slice(0, 8)}…(len ${state.length})` : 'missing'}`,
+    `oa_id=${text(q.oa_id) ?? '-'}`,
+    `error=${text(q.error) ?? '-'}`,
+    `error_description=${text(q.error_description) ?? '-'}`,
+    ...(others.length ? [`other=[${others.join(',')}]`] : []),
+  ].join(' ');
+}
+
 @Controller('oa/auth')
 export class OaAuthController {
+  private readonly logger = new Logger(OaAuthController.name);
+
   constructor(
     private readonly oaConnectionsService: OaConnectionsService,
     private readonly configService: ConfigService,
@@ -65,8 +95,12 @@ export class OaAuthController {
     @Query('oa_id') oaId: string | undefined,
     @Query('error') oauthError: string | undefined,
     @Query('error_description') oauthErrorDescription: string | undefined,
+    @Query() query: Record<string, unknown>,
     @Res() res: Response,
   ) {
+    const received = describeOAuthCallbackQuery(query);
+    this.logger.log(`[OA OAuth callback] received ${received}`);
+
     const appBaseUrl =
       this.configService.get<string>('zalo.comviaAppBaseUrl') ??
       'https://app.comvia.cloud';
@@ -91,6 +125,9 @@ export class OaAuthController {
         oa_id: oaId,
       });
 
+      this.logger.log(
+        `[OA OAuth callback] connected workspace=${updated.workspaceOa.workspaceId}`,
+      );
       return res.redirect(
         resolveOaOAuthRedirectUrl({
           appBaseUrl,
@@ -100,8 +137,20 @@ export class OaAuthController {
         }),
       );
     } catch (error) {
-      const workspaceId =
-        await this.oaConnectionsService.resolveWorkspaceIdByOAuthState(state);
+      const message = extractHttpExceptionMessage(error);
+      const [workspaceId, stateInfo] = await Promise.all([
+        this.oaConnectionsService.resolveWorkspaceIdByOAuthState(state),
+        this.oaConnectionsService.describeOAuthState(state),
+      ]);
+
+      // Zalo token errors are logged with their payload by ZaloOAuthClient.
+      this.logger.warn(
+        `[OA OAuth callback] failed: ${message} | state=${stateInfo}` +
+          ` | workspace=${workspaceId ?? '-'} | ${received}`,
+      );
+      if (!(error instanceof HttpException) && error instanceof Error) {
+        this.logger.error(`[OA OAuth callback] ${error.name}`, error.stack);
+      }
 
       return res.redirect(
         resolveOaOAuthRedirectUrl({
@@ -109,7 +158,7 @@ export class OaAuthController {
           fallbackRedirectUrl,
           workspaceId,
           status: 'error',
-          message: extractHttpExceptionMessage(error),
+          message,
         }),
       );
     }
