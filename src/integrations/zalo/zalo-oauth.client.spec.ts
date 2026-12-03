@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { ZaloOAuthClient } from './zalo-oauth.client';
+import { ZaloOAuthClient, ZaloTokenRequestError } from './zalo-oauth.client';
 
 function createClient(values: Record<string, string | boolean>) {
   const configService = {
@@ -60,5 +60,58 @@ describe('ZaloOAuthClient', () => {
     // khớp code_challenge đã gửi, không thể tự sinh được.
     expect(callbackUrl.searchParams.get('code_verifier')).toBe('verifier');
     expect(url.searchParams.get('state')).toBe('state');
+  });
+
+  describe('refreshAccessToken failures', () => {
+    const client = () =>
+      createClient({ 'zalo.appId': 'zalo-app', 'zalo.secretKey': 'secret' });
+    const originalFetch = global.fetch;
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
+    const respond = (status: number, body: unknown) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: status >= 200 && status < 300,
+        status,
+        json: () => Promise.resolve(body),
+      });
+    };
+
+    it('treats a refusal from Zalo as permanent', async () => {
+      respond(200, { error: -118, error_name: 'Invalid refresh token' });
+
+      const error = await client()
+        .refreshAccessToken('rt')
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ZaloTokenRequestError);
+      expect((error as ZaloTokenRequestError).permanent).toBe(true);
+    });
+
+    it.each([500, 503, 429])('treats HTTP %i as transient', async (status) => {
+      respond(status, { error: -1 });
+
+      const error = await client()
+        .refreshAccessToken('rt')
+        .catch((e: unknown) => e);
+      expect((error as ZaloTokenRequestError).permanent).toBe(false);
+    });
+
+    it('treats a network failure as transient', async () => {
+      global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
+
+      const error = await client()
+        .refreshAccessToken('rt')
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ZaloTokenRequestError);
+      expect((error as ZaloTokenRequestError).permanent).toBe(false);
+    });
+
+    it('returns the tokens on success', async () => {
+      respond(200, { access_token: 'a', refresh_token: 'r', expires_in: 100 });
+
+      await expect(client().refreshAccessToken('rt')).resolves.toMatchObject({
+        access_token: 'a',
+      });
+    });
   });
 });

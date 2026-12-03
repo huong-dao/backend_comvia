@@ -7,6 +7,7 @@ export const SEND_ERROR_CODES = {
   OA_NOT_CONNECTED: 'OA_NOT_CONNECTED',
   OA_TOKEN_MISSING: 'OA_TOKEN_MISSING',
   OA_TOKEN_EXPIRED: 'OA_TOKEN_EXPIRED',
+  OA_TOKEN_REFRESH_FAILED: 'OA_TOKEN_REFRESH_FAILED',
   WORKSPACE_INACTIVE: 'WORKSPACE_INACTIVE',
   WALLET_NOT_INITIALIZED: 'WALLET_NOT_INITIALIZED',
   INSUFFICIENT_CREDIT: 'INSUFFICIENT_CREDIT',
@@ -30,6 +31,8 @@ export const SEND_ERROR_MESSAGES: Record<SendErrorCode, string> = {
   OA_TOKEN_MISSING:
     'Thiếu thông tin xác thực của Zalo OA. Vui lòng kết nối lại OA.',
   OA_TOKEN_EXPIRED: 'OA token đã hết hạn. Vui lòng kết nối lại Zalo OA.',
+  OA_TOKEN_REFRESH_FAILED:
+    'Chưa làm mới được kết nối Zalo OA lúc này. Vui lòng thử lại sau.',
   WORKSPACE_INACTIVE: 'Workspace đang tạm khóa. Vui lòng liên hệ hỗ trợ.',
   WALLET_NOT_INITIALIZED: 'Ví chưa được khởi tạo. Vui lòng liên hệ hỗ trợ.',
   INSUFFICIENT_CREDIT: 'Số dư không đủ để gửi tin. Vui lòng nạp thêm tiền.',

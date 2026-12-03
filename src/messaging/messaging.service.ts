@@ -12,6 +12,7 @@ import { WalletLedgerService } from '../wallet/wallet-ledger.service';
 import { SubscriptionAccessService } from '../subscriptions/subscription-access.service';
 import { SendSingleDto } from './dto/send-single.dto';
 import { assertOtpPayloadData } from '../templates/otp-template.util';
+import { canAttemptOaSend } from '../oa/oa-connection-status.util';
 import {
   SEND_ERROR_CODES,
   SEND_SUCCESS_MESSAGE,
@@ -197,7 +198,7 @@ export class MessagingService {
       where: { workspaceOaId: template.oaConnectionId },
       select: { status: true },
     });
-    if (!oa || oa.status !== 'CONNECTED') {
+    if (!oa || !canAttemptOaSend(oa.status)) {
       throw new BadRequestException(
         sendErrorBody(SEND_ERROR_CODES.OA_NOT_CONNECTED),
       );

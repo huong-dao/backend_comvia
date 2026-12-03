@@ -2,6 +2,24 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ZaloOaInfoResponse, ZaloTokenResponse } from './zalo.types';
 
+const TOKEN_REQUEST_TIMEOUT_MS = 10_000;
+
+/**
+ * A Zalo token request that did not yield a token. `permanent` is true when
+ * Zalo answered and refused (e.g. invalid/used refresh token), so retrying with
+ * the same credentials is pointless; false for network errors, timeouts, 5xx
+ * and 429, where the credentials may still be fine.
+ */
+export class ZaloTokenRequestError extends Error {
+  constructor(
+    message: string,
+    readonly permanent: boolean,
+  ) {
+    super(message);
+    this.name = 'ZaloTokenRequestError';
+  }
+}
+
 @Injectable()
 export class ZaloOAuthClient {
   private readonly logger = new Logger(ZaloOAuthClient.name);
@@ -95,27 +113,36 @@ export class ZaloOAuthClient {
   private async requestToken(
     body: URLSearchParams,
   ): Promise<ZaloTokenResponse> {
-    const response = await fetch(
-      'https://oauth.zaloapp.com/v4/oa/access_token',
-      {
+    let response: Response;
+    let payload: ZaloTokenResponse;
+    try {
+      response = await fetch('https://oauth.zaloapp.com/v4/oa/access_token', {
         method: 'POST',
         headers: {
           secret_key: this.secretKey,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body,
-      },
-    );
+        signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS),
+      });
+      payload = (await response.json()) as ZaloTokenResponse;
+    } catch (error) {
+      this.logger.error(
+        `[Zalo OAuth] Token request unreachable: ${String(error)}`,
+      );
+      throw new ZaloTokenRequestError('Zalo token request unreachable', false);
+    }
 
-    const payload = (await response.json()) as ZaloTokenResponse;
     if (!response.ok || !payload.access_token) {
       this.logger.error(
         `[Zalo OAuth] Token request failed: ${JSON.stringify(payload)}`,
       );
-      throw new Error(
+      const transient = response.status >= 500 || response.status === 429;
+      throw new ZaloTokenRequestError(
         payload.error_description ||
           payload.error_name ||
           'Zalo token request failed',
+        !transient,
       );
     }
 

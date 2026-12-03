@@ -283,6 +283,11 @@ approved --> disabled
 
 - Trạng thái: `not_connected` / `connected` / `token_expired` / `connection_error` / `reconnect_required` / `disconnected`.
 - OA phải `connected` mới gửi được tin. Token hết hạn mà refresh fail nhiều lần → bắt buộc reconnect. OA mất quyền → campaign đang chạy phải dừng/fail phần còn lại theo rule engine.
+- **Tự kết nối lại bằng refresh token lúc gửi tin (Single, Public API, Campaign):** OA ở `connected`, `token_expired` hoặc `connection_error` vẫn được thử gửi. Nếu access token còn hạn (> 5 phút, chỉ tin khi `connected`) thì dùng luôn; ngược lại Comvia gọi Zalo bằng refresh token, lưu cặp token mới, chuyển OA về `connected` rồi gửi tiếp — khách không thấy gián đoạn. `disconnected` (user chủ động ngắt, token đã xóa), `not_connected`, `reconnect_required` không bao giờ tự refresh → `OA_NOT_CONNECTED`.
+  - Zalo **từ chối** refresh token → OA chuyển `token_expired`, lỗi `OA_TOKEN_EXPIRED` (cần kết nối lại). Sau đó tối đa **1 lần/60 giây** thử refresh lại; trong khoảng chờ trả `OA_TOKEN_EXPIRED` ngay, không gọi Zalo.
+  - **Không gọi được** Zalo (mạng, timeout 10 giây, HTTP 5xx/429) → **giữ nguyên** trạng thái OA, lỗi `OA_TOKEN_REFRESH_FAILED` (thử lại sau); lần gửi kế tiếp thử refresh lại.
+  - Refresh token Zalo chỉ dùng được một lần: các lần gửi đồng thời trên cùng một tiến trình dùng chung một lần refresh. Nếu refresh bị từ chối nhưng DB đã có cặp token mới hơn (tiến trình khác vừa refresh), dùng token đó thay vì đánh `token_expired`.
+  - Mọi lỗi trên đều xảy ra trước khi gọi API gửi tin của Zalo → tin chắc chắn chưa gửi; campaign giữ dòng ở `PENDING` và tạm dừng `OA_DISCONNECTED` như cũ.
 
 ### BR-OA-04: Job nền
 

@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { OaMessagingService } from '../oa/oa-messaging.service';
 import { OaUnavailableException } from '../oa/oa-unavailable.exception';
+import { canAttemptOaSend } from '../oa/oa-connection-status.util';
 import { ZaloZnsRejectedError } from '../integrations/zalo/zalo-zns.client';
 import {
   SEND_ERROR_CODES,
@@ -833,7 +834,7 @@ export class CampaignsService {
         where: { workspaceOaId },
         select: { status: true },
       });
-    return connection?.status === 'CONNECTED';
+    return !!connection && canAttemptOaSend(connection.status);
   }
 
   private isAutoPaused(campaign: CampaignContext) {

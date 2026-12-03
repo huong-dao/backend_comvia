@@ -1139,7 +1139,8 @@ Bảng `code`:
 | `TEMPLATE_NOT_SYNCED` | Mẫu thiếu `providerTemplateId` |
 | `OA_NOT_CONNECTED` | OA chưa kết nối |
 | `OA_TOKEN_MISSING` | OA thiếu token |
-| `OA_TOKEN_EXPIRED` | Token OA hết hạn, cần kết nối lại |
+| `OA_TOKEN_EXPIRED` | Token OA hết hạn **và** Zalo từ chối refresh token → cần kết nối lại. (Token chỉ hết hạn thì BE tự refresh và gửi tiếp, client không thấy lỗi.) |
+| `OA_TOKEN_REFRESH_FAILED` | **Mới 2026-12-03.** Không gọi được Zalo để làm mới token (mạng/timeout/Zalo 5xx). Tin chưa gửi, OA vẫn giữ kết nối → **thử lại sau**, không cần kết nối lại |
 | `WORKSPACE_INACTIVE` | Workspace không hoạt động |
 | `WALLET_NOT_INITIALIZED` | Ví chưa khởi tạo |
 | `INSUFFICIENT_CREDIT` | Số dư không đủ |

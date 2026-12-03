@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { MessageStatus, Prisma, SendType } from '@prisma/client';
+import { canAttemptOaSend } from '../oa/oa-connection-status.util';
 import { OaMessagingService } from '../oa/oa-messaging.service';
 import { assertOtpPayloadData } from '../templates/otp-template.util';
 import { PrismaService } from '../prisma/prisma.service';
@@ -274,7 +275,7 @@ export class PublicApiService {
       where: { workspaceOaId: template.oaConnectionId },
       select: { status: true },
     });
-    if (!oa || oa.status !== 'CONNECTED') {
+    if (!oa || !canAttemptOaSend(oa.status)) {
       throw this.reject(
         SEND_ERROR_CODES.OA_NOT_CONNECTED,
         'OA is not connected',

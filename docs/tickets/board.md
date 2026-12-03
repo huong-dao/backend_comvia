@@ -10,6 +10,15 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 | TPLLIB-01 | PO request 2026-11-25 | Thư viện mẫu tin (Admin CRUD mẫu + danh mục; user xem/lọc/dùng để điền sẵn; ẩn với STAFF) | — | — | Code + docs + FE handoff xong trên `dev2`; migration `20261125100000_template_library` chưa deploy |
 | PUBLIC-TPL-01 | PO request 2026-11-25 | Public API đọc template bằng API key (list + detail, BR-PUBLICAPI-02) | — | — | Code + docs xong trên `dev2`; chưa deploy |
 | OA-DIRECT-01 | User request 2026-12-03 | Zalo redirect thẳng về Comvia (`GET /oa/auth/callback`), bỏ phụ thuộc relay `id.onweb.asia` | — | — | Code + test + docs xong trên `dev2`; chưa deploy, chưa đổi redirect URI trên Zalo Console |
+| OA-REFRESH-01 | User request 2026-12-03 | Tự kết nối lại OA bằng refresh token khi gửi tin (kể cả OA đang `TOKEN_EXPIRED`), chống refresh đồng thời | — | Có (độc lập OA-DIRECT-01) | Code + test + docs xong trên `dev2`; chưa deploy |
+
+### OA-REFRESH-01 — handoff (BE, 2026-12-03)
+
+- **Phạm vi:** `OaTokenService.getValidAccessToken` thử refresh cả khi OA ở `TOKEN_EXPIRED`/`CONNECTION_ERROR` (cooldown 60 giây sau một lần Zalo từ chối); chống refresh đồng thời trong cùng tiến trình (Map promise theo connection) và dùng token tiến trình khác vừa lưu nếu refresh token của mình đã bị tiêu. `ZaloOAuthClient` phân biệt lỗi vĩnh viễn (Zalo từ chối → `TOKEN_EXPIRED`) và tạm thời (mạng/timeout 10 giây/5xx/429 → giữ trạng thái, mã mới `OA_TOKEN_REFRESH_FAILED`). Cổng kiểm tra trước khi gửi ở Single (`messaging.service`), Public API (`public-api.service`) và Campaign (`isOaConnected`) dùng chung `canAttemptOaSend` thay vì chỉ `CONNECTED`. Rule: BR-OA-03.
+- **Thay đổi contract:** gửi tin khi OA `TOKEN_EXPIRED` trước đây trả `OA_NOT_CONNECTED` ngay; nay BE thử refresh, thành công thì gửi bình thường, thất bại trả `OA_TOKEN_EXPIRED`. Thêm mã lỗi `OA_TOKEN_REFRESH_FAILED` (FE guide mục mã lỗi gửi tin).
+- **Giới hạn:** chống refresh đồng thời chỉ tuyệt đối trong một tiến trình; nhiều instance cùng refresh vẫn có thể có một bên bị Zalo từ chối, khi đó bên thua đọc lại DB để dùng token mới (không đánh `TOKEN_EXPIRED` oan nếu bên thắng đã lưu xong). Campaign gặp `OA_TOKEN_REFRESH_FAILED` vẫn tạm dừng `OA_DISCONNECTED` và cần bấm Tiếp tục, như hành vi cũ với mọi lỗi token. Chưa có job refresh nền (BR-OA-04).
+- **Checks:** `npx jest src/oa src/integrations src/messaging src/public-api src/campaigns` 19 suites/139 tests PASS (mới: `oa-token.service.spec.ts` 14 test, client 6 test, campaign `TOKEN_EXPIRED` không còn tạm dừng trước khi thử); `npm run build` PASS; eslint file mới/sửa sạch trừ lỗi có từ trước `campaigns.service.ts:364`. Chưa chạy `test:e2e`, chưa thử với Zalo thật.
+- **Owner:** BE → DevOps. **Next:** deploy `dev2`, rồi theo dõi log `[OA Token] Refresh failed` và trạng thái OA sau lần hết hạn token đầu tiên.
 
 ### OA-DIRECT-01 — handoff (BE, 2026-12-03)
 
@@ -17,7 +26,7 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 - **Cutover (chưa làm):** (1) deploy `dev2`; (2) dev bên cũ tắt id.onweb; (3) đăng ký `https://api.comvia.cloud/api/v1/oa/auth/callback` làm redirect URL trên Zalo Console; (4) cùng lúc đặt `ZALO_OAUTH_REDIRECT_URI` = URL đó và `ZALO_OAUTH_RELAY_ENABLED=false`, restart; (5) kết nối thử một OA thật. Rollback: trả hai env về giá trị cũ và đăng ký lại URL id.onweb.
 - **Lưu ý:** link kết nối tạo trước cutover mang `redirect_uri` id.onweb nên sẽ hỏng sau khi đổi URL trên Zalo; user chỉ cần bấm Kết nối lại.
 - **Checks:** `npx jest src/oa src/integrations/zalo` 8 suites/50 tests PASS; `npm run build` PASS; eslint file production và spec mới sạch (`oa-connections.service.spec.ts` còn 30 lỗi `no-unsafe-*` có từ trước). Chưa chạy `test:e2e`, chưa chạy với Zalo thật.
-- **Chưa xử lý (ngoài phạm vi):** `getOaInfo` lỗi vẫn đặt CONNECTED; `OaTokenService.getValidAccessToken` không tự refresh khi status đã `TOKEN_EXPIRED` và không chống refresh đồng thời.
+- **Chưa xử lý (ngoài phạm vi):** `getOaInfo` lỗi vẫn đặt CONNECTED. (Refresh khi `TOKEN_EXPIRED` + chống refresh đồng thời: xem OA-REFRESH-01.)
 - **Owner:** BE → DevOps + dev hệ thống cũ. **Next:** deploy `dev2` rồi thực hiện cutover ở trên.
 
 ### TPLLIB-01 — handoff (BE, 2026-11-25)

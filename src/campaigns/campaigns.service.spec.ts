@@ -97,9 +97,30 @@ function build(opts: {
 }
 
 describe('CampaignsService OA-unavailable handling', () => {
+  it('tries to send (auto-refreshing the token) instead of pausing when the OA is TOKEN_EXPIRED', async () => {
+    const dispatch = jest
+      .fn()
+      .mockRejectedValue(
+        new OaUnavailableException(
+          sendErrorBody(SEND_ERROR_CODES.OA_TOKEN_EXPIRED),
+        ),
+      );
+    const { service, prisma } = build({ oaStatus: 'TOKEN_EXPIRED', dispatch });
+
+    await (service as any).processCampaignRun('run-1');
+
+    // The row is claimed and dispatch reached: OaTokenService gets the chance
+    // to refresh. Only if that fails does the run pause.
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(prisma.campaign.update).toHaveBeenCalledWith({
+      where: { id: 'camp-1' },
+      data: { status: 'PAUSED', pauseReason: 'OA_DISCONNECTED' },
+    });
+  });
+
   it('pauses before claiming any row when the OA is not connected', async () => {
     const { service, prisma, oaMessaging } = build({
-      oaStatus: 'TOKEN_EXPIRED',
+      oaStatus: 'DISCONNECTED',
     });
 
     await (service as any).processCampaignRun('run-1');
