@@ -11,6 +11,14 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 | PUBLIC-TPL-01 | PO request 2026-11-25 | Public API đọc template bằng API key (list + detail, BR-PUBLICAPI-02) | — | — | Code + docs xong trên `dev2`; chưa deploy |
 | OA-DIRECT-01 | User request 2026-12-03 | Zalo redirect thẳng về Comvia (`GET /oa/auth/callback`), bỏ phụ thuộc relay `id.onweb.asia` | — | — | Code + test + docs xong trên `dev2`; chưa deploy, chưa đổi redirect URI trên Zalo Console |
 | OA-REFRESH-01 | User request 2026-12-03 | Tự kết nối lại OA bằng refresh token khi gửi tin (kể cả OA đang `TOKEN_EXPIRED`), chống refresh đồng thời | — | Có (độc lập OA-DIRECT-01) | Code + test + docs xong trên `dev2`; chưa deploy |
+| OA-INFO-01 | User request 2026-12-03 | Kết nối OA không còn ghi `oaId` giả khi `getOaInfo` lỗi | — | Có | Code + test + docs xong trên `dev2`; chưa deploy |
+
+### OA-INFO-01 — handoff (BE, 2026-12-03)
+
+- **Phạm vi:** `OaConnectionsService.completeOAuthConnection` (dùng chung cho callback direct và token-webhook relay). Danh tính OA phải do Zalo cung cấp cho đúng lần cấp quyền này: ưu tiên `getOaInfo`, sau đó `oa_id` trên callback/webhook. Không còn tự sinh `OA_<8 ký tự workspaceId>` và không dùng lại `oaId` cũ. Không có cả hai → không lưu gì (token, attempt, audit), callback redirect `status=error` (relay nhận 400), user bấm Kết nối lại. `getOaInfo` lỗi nhưng có `oa_id` → vẫn `CONNECTED`; `oaName` giữ tên cũ nếu cùng OA, ngược lại `null`. `getOaInfo` có timeout 10 giây và ghi log warn khi lỗi. Rule: BR-OA-02.
+- **Checks:** `npx jest src/oa src/integrations/zalo` 9 suites/76 tests PASS (mới 6 test `getOaInfo`); `npm run build` PASS; eslint file production sạch, `oa-connections.service.spec.ts` vẫn 30 lỗi `no-unsafe-*` có từ trước (test mới không thêm lỗi). Chưa chạy `test:e2e`, chưa thử với Zalo thật.
+- **Dữ liệu cũ:** connection đã lưu `oaId` dạng `OA_xxxxxxxx` từ trước vẫn giữ nguyên tới lần kết nối lại. Chưa có script dọn.
+- **Owner:** BE → DevOps. **Next:** deploy `dev2`; kiểm tra DB có connection nào `oaId LIKE 'OA\_%'` (ID giả) để yêu cầu khách kết nối lại.
 
 ### OA-REFRESH-01 — handoff (BE, 2026-12-03)
 
@@ -26,7 +34,7 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 - **Cutover (chưa làm):** (1) deploy `dev2`; (2) dev bên cũ tắt id.onweb; (3) đăng ký `https://api.comvia.cloud/api/v1/oa/auth/callback` làm redirect URL trên Zalo Console; (4) cùng lúc đặt `ZALO_OAUTH_REDIRECT_URI` = URL đó và `ZALO_OAUTH_RELAY_ENABLED=false`, restart; (5) kết nối thử một OA thật. Rollback: trả hai env về giá trị cũ và đăng ký lại URL id.onweb.
 - **Lưu ý:** link kết nối tạo trước cutover mang `redirect_uri` id.onweb nên sẽ hỏng sau khi đổi URL trên Zalo; user chỉ cần bấm Kết nối lại.
 - **Checks:** `npx jest src/oa src/integrations/zalo` 8 suites/50 tests PASS; `npm run build` PASS; eslint file production và spec mới sạch (`oa-connections.service.spec.ts` còn 30 lỗi `no-unsafe-*` có từ trước). Chưa chạy `test:e2e`, chưa chạy với Zalo thật.
-- **Chưa xử lý (ngoài phạm vi):** `getOaInfo` lỗi vẫn đặt CONNECTED. (Refresh khi `TOKEN_EXPIRED` + chống refresh đồng thời: xem OA-REFRESH-01.)
+- **Đã tách ticket:** `getOaInfo` lỗi → OA-INFO-01; refresh khi `TOKEN_EXPIRED` + chống refresh đồng thời → OA-REFRESH-01.
 - **Owner:** BE → DevOps + dev hệ thống cũ. **Next:** deploy `dev2` rồi thực hiện cutover ở trên.
 
 ### TPLLIB-01 — handoff (BE, 2026-11-25)

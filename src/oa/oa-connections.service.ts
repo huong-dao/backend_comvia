@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { OaConnectionStatus } from '@prisma/client';
 import {
   AUDIT_ACTIONS,
@@ -10,14 +10,18 @@ import {
   createSecureOAuthState,
 } from '../integrations/zalo/zalo-pkce.util';
 import { ZaloOAuthClient } from '../integrations/zalo/zalo-oauth.client';
-import type { ZaloTokenResponse } from '../integrations/zalo/zalo.types';
+import type {
+  ZaloOaInfoResponse,
+  ZaloTokenResponse,
+} from '../integrations/zalo/zalo.types';
 import { PrismaService } from '../prisma/prisma.service';
 
 const OAUTH_STATE_TTL_MS = 60 * 60 * 1000;
-const PENDING_OA_ID = 'pending';
 
 @Injectable()
 export class OaConnectionsService {
+  private readonly logger = new Logger(OaConnectionsService.name);
+
   constructor(
     private readonly prismaService: PrismaService,
     private readonly auditLogService: AuditLogService,
@@ -251,20 +255,29 @@ export class OaConnectionsService {
 
     // Zalo-provided oaId/oaName live only on the connection row; the manually
     // managed WorkspaceOa profile is never overwritten here (ADR-001).
-    let oaId = oaIdFromQuery ?? connection.oaId;
-    let oaName = connection.oaName;
-
+    let oaInfo: ZaloOaInfoResponse['data'];
     try {
-      const oaInfo = await this.zaloOAuthClient.getOaInfo(
-        tokenResponse.access_token,
+      oaInfo = (
+        await this.zaloOAuthClient.getOaInfo(tokenResponse.access_token)
+      ).data;
+    } catch (error) {
+      this.logger.warn(
+        `[OA OAuth] getOaInfo failed for connection ${connection.id}: ${String(error)}`,
       );
-      oaId = oaInfo.data?.oa_id ?? oaId;
-      oaName = oaInfo.data?.name ?? oaName;
-    } catch {
-      if (oaId === PENDING_OA_ID) {
-        oaId = `OA_${workspaceId.slice(-8)}`;
-      }
     }
+
+    // The OA identity must come from Zalo for THIS authorization (getOaInfo,
+    // else the oa_id Zalo put on the callback). Never invent one and never
+    // reuse the previous oaId: the user may have picked a different OA.
+    const oaId = oaInfo?.oa_id ?? oaIdFromQuery;
+    if (!oaId) {
+      throw new BadRequestException(
+        'Could not identify the Zalo OA that was authorized; please connect again',
+      );
+    }
+    // Keep the old name only when it is the same OA and Zalo gave no new one.
+    const oaName =
+      oaInfo?.name ?? (oaId === connection.oaId ? connection.oaName : null);
 
     const expiresInSeconds = Number(tokenResponse.expires_in ?? 86400);
     const tokenExpiredAt = new Date(Date.now() + expiresInSeconds * 1000);

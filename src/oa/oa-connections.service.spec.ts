@@ -46,6 +46,13 @@ describe('OaConnectionsService (OaOAuthAttempt refactor)', () => {
     getOaInfo: jest.fn(),
   };
 
+  const connectionUpdateData = () =>
+    (
+      workspaceOaConnection.update.mock.calls[0] as [
+        { data: Record<string, unknown> },
+      ]
+    )[0].data;
+
   beforeEach(async () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
@@ -193,6 +200,94 @@ describe('OaConnectionsService (OaOAuthAttempt refactor)', () => {
       expect(oaOAuthAttempt.update).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'attempt-1' } }),
       );
+    });
+
+    describe('when getOaInfo fails', () => {
+      beforeEach(() => {
+        zaloOAuthClient.getOaInfo.mockRejectedValue(new Error('timeout'));
+      });
+
+      it('connects with the oa_id Zalo put on the callback, never a made-up id', async () => {
+        await service.handleOAuthCallback({
+          code: 'code',
+          state: 'state',
+          oa_id: 'OA_FROM_ZALO',
+        });
+
+        const data = connectionUpdateData();
+        expect(data.oaId).toBe('OA_FROM_ZALO');
+        expect(data.oaName).toBeNull();
+        expect(data.status).toBe('CONNECTED');
+      });
+
+      it('refuses to connect when Zalo gave no OA identity at all', async () => {
+        await expect(
+          service.handleOAuthCallback({ code: 'code', state: 'state' }),
+        ).rejects.toThrow(BadRequestException);
+
+        expect(workspaceOaConnection.update).not.toHaveBeenCalled();
+        expect(oaOAuthAttempt.update).not.toHaveBeenCalled();
+        expect(auditLogService.write).not.toHaveBeenCalled();
+      });
+
+      it('does not fall back to the previously connected oaId', async () => {
+        workspaceOaConnection.findUnique.mockResolvedValue({
+          id: 'conn-1',
+          oaId: 'OA_OLD',
+          oaName: 'Old Shop',
+        });
+
+        await expect(
+          service.handleOAuthCallback({ code: 'code', state: 'state' }),
+        ).rejects.toThrow(BadRequestException);
+        expect(workspaceOaConnection.update).not.toHaveBeenCalled();
+      });
+
+      it('keeps the stored name when reconnecting the same OA', async () => {
+        workspaceOaConnection.findUnique.mockResolvedValue({
+          id: 'conn-1',
+          oaId: 'OA_SAME',
+          oaName: 'Same Shop',
+        });
+
+        await service.handleOAuthCallback({
+          code: 'code',
+          state: 'state',
+          oa_id: 'OA_SAME',
+        });
+
+        const data = connectionUpdateData();
+        expect(data.oaName).toBe('Same Shop');
+      });
+
+      it('drops the stored name when a different OA was authorized', async () => {
+        workspaceOaConnection.findUnique.mockResolvedValue({
+          id: 'conn-1',
+          oaId: 'OA_OLD',
+          oaName: 'Old Shop',
+        });
+
+        await service.handleOAuthCallback({
+          code: 'code',
+          state: 'state',
+          oa_id: 'OA_NEW',
+        });
+
+        const data = connectionUpdateData();
+        expect(data.oaId).toBe('OA_NEW');
+        expect(data.oaName).toBeNull();
+      });
+    });
+
+    it('prefers the identity from getOaInfo over the callback oa_id', async () => {
+      await service.handleOAuthCallback({
+        code: 'code',
+        state: 'state',
+        oa_id: 'OA_FROM_QUERY',
+      });
+
+      const data = connectionUpdateData();
+      expect(data.oaId).toBe('OA_REAL');
     });
 
     it('writes audit with the workspaceId resolved from the profile', async () => {

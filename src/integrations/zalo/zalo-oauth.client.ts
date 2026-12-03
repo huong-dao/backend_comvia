@@ -97,6 +97,7 @@ export class ZaloOAuthClient {
       headers: {
         access_token: accessToken,
       },
+      signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS),
     });
 
     const payload = (await response.json()) as ZaloOaInfoResponse;
