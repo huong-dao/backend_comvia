@@ -1,8 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, ZaloWebhookSignatureStatus } from '@prisma/client';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  ZaloDeliveryWebhookPayload,
+  ZaloDeliveryWebhookService,
+} from './zalo-delivery-webhook.service';
 
 type HeaderBag = Record<string, string | string[] | undefined>;
 
@@ -16,16 +20,31 @@ export type ZaloSignatureCheck = {
 const KEPT_HEADER =
   /^(x-zevent-.*|num_retry|num-retry|content-type|user-agent)$/;
 
+/** Stored in ZaloWebhookEvent.processingResult (max 255 chars). */
+export const ZALO_EVENT_RESULT = {
+  DELIVERY_RECORDED: 'DELIVERY_RECORDED',
+  DELIVERY_DUPLICATE: 'DELIVERY_DUPLICATE',
+  DELIVERY_REJECTED: 'DELIVERY_REJECTED',
+  DELIVERY_FAILED: 'DELIVERY_FAILED',
+  /** OA follower-message receipt (no delivery_time): not a ZNS send. */
+  IGNORED_NOT_ZNS: 'IGNORED_NOT_ZNS',
+  IGNORED_UNVERIFIED: 'IGNORED_UNVERIFIED',
+} as const;
+
 /**
  * Receiver for events Zalo POSTs to the app's Webhook URL.
  *
- * Observe phase: every event is stored (deduplicated by body hash) with the
- * outcome of the X-ZEvent-Signature check, and nothing else happens. Zalo's
- * docs give `sha256(appId + data + timeStamp + OAsecretKey)` but leave the
- * exact bytes of `data` open, so both the raw body and a re-serialization are
- * tried and the matching one is recorded. Business handling (e.g.
- * user_received_message -> MessageLog.providerDeliveredAt) comes once real
- * traffic confirms the formula.
+ * Every event is stored (deduplicated by body hash) with the outcome of the
+ * X-ZEvent-Signature check. Zalo's docs give
+ * `sha256(appId + data + timeStamp + OAsecretKey)` but leave the exact bytes of
+ * `data` open, so both the raw body and a re-serialization are tried and the
+ * matching one is recorded.
+ *
+ * Only the ZNS delivery receipt is acted on: `user_received_message` carrying
+ * `message.delivery_time` (template sent by phone number) with a VALID
+ * signature sets MessageLog.providerDeliveredAt. The same event name without
+ * delivery_time is the receipt for OA messages to followers, which Comvia does
+ * not send. Everything else is only stored.
  */
 @Injectable()
 export class ZaloEventWebhookService {
@@ -34,13 +53,18 @@ export class ZaloEventWebhookService {
   constructor(
     private readonly prismaService: PrismaService,
     private readonly configService: ConfigService,
+    private readonly zaloDeliveryWebhookService: ZaloDeliveryWebhookService,
   ) {}
 
   async receive(input: {
     rawBody?: Buffer;
     body: unknown;
     headers: HeaderBag;
-  }): Promise<{ duplicate: boolean; signature: ZaloSignatureCheck }> {
+  }): Promise<{
+    duplicate: boolean;
+    signature: ZaloSignatureCheck;
+    processingResult: string | null;
+  }> {
     const body = isRecord(input.body) ? input.body : {};
     const rawBody =
       input.rawBody?.toString('utf8') ??
@@ -57,8 +81,9 @@ export class ZaloEventWebhookService {
     );
 
     let duplicate = false;
+    let eventId: string | null = null;
     try {
-      await this.prismaService.zaloWebhookEvent.create({
+      const stored = await this.prismaService.zaloWebhookEvent.create({
         data: {
           bodyHash: createHash('sha256').update(rawBody, 'utf8').digest('hex'),
           eventName,
@@ -70,7 +95,9 @@ export class ZaloEventWebhookService {
           headersJson: pickHeaders(input.headers),
           rawBody,
         },
+        select: { id: true },
       });
+      eventId = stored.id;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -82,14 +109,62 @@ export class ZaloEventWebhookService {
       }
     }
 
+    // A retried (duplicate) event was already handled when it first arrived.
+    let processingResult: string | null = null;
+    if (eventId) {
+      processingResult = await this.process(body, signature);
+      if (processingResult) {
+        await this.prismaService.zaloWebhookEvent.update({
+          where: { id: eventId },
+          data: { processingResult: processingResult.slice(0, 255) },
+        });
+      }
+    }
+
     // Metadata only: bodies carry phone numbers and message text.
     this.logger.log(
       `[Zalo webhook] event=${eventName ?? '-'} signature=${signature.status}` +
         `${signature.variant ? `(${signature.variant})` : ''}` +
-        ` retry=${numRetry ?? 0} duplicate=${duplicate}`,
+        ` retry=${numRetry ?? 0} duplicate=${duplicate}` +
+        ` result=${processingResult ?? '-'}`,
     );
 
-    return { duplicate, signature };
+    return { duplicate, signature, processingResult };
+  }
+
+  private async process(
+    body: Record<string, unknown>,
+    signature: ZaloSignatureCheck,
+  ): Promise<string | null> {
+    if (body.event_name !== 'user_received_message') {
+      return null;
+    }
+    const message = isRecord(body.message) ? body.message : {};
+    if (message.delivery_time === undefined || message.delivery_time === null) {
+      return ZALO_EVENT_RESULT.IGNORED_NOT_ZNS;
+    }
+    // Never touch MessageLog on an event we cannot prove came from Zalo.
+    if (signature.status !== 'VALID') {
+      return `${ZALO_EVENT_RESULT.IGNORED_UNVERIFIED}: ${signature.status}`;
+    }
+
+    try {
+      const result = await this.zaloDeliveryWebhookService.recordDelivery(
+        body as ZaloDeliveryWebhookPayload,
+      );
+      return result.duplicate
+        ? ZALO_EVENT_RESULT.DELIVERY_DUPLICATE
+        : ZALO_EVENT_RESULT.DELIVERY_RECORDED;
+    } catch (error) {
+      // Unknown msg_id, OA/tracking mismatch, invalid delivery_time...
+      if (error instanceof HttpException) {
+        return `${ZALO_EVENT_RESULT.DELIVERY_REJECTED}: ${error.message}`;
+      }
+      this.logger.error(
+        `[Zalo webhook] delivery processing failed: ${String(error)}`,
+      );
+      return `${ZALO_EVENT_RESULT.DELIVERY_FAILED}: ${String(error)}`;
+    }
   }
 
   verifySignature(

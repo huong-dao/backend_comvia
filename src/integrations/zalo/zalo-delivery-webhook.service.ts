@@ -28,12 +28,22 @@ export class ZaloDeliveryWebhookService {
     private readonly configService: ConfigService,
   ) {}
 
+  /** Legacy relay entry point (POST /webhooks/zalo-zns/delivery, Bearer). */
   async handleDelivery(
     payload: ZaloDeliveryWebhookPayload,
     authorization?: string,
   ) {
     this.assertRelayAuthorized(authorization);
+    return this.recordDelivery(payload);
+  }
 
+  /**
+   * Applies a ZNS `user_received_message` event to its MessageLog. Callers must
+   * have authenticated the event first (relay Bearer, or a VALID Zalo
+   * X-ZEvent-Signature on the direct webhook). Throws BadRequestException when
+   * the event does not match a message Comvia sent.
+   */
+  async recordDelivery(payload: ZaloDeliveryWebhookPayload) {
     const appId = this.requiredString(payload.app_id, 'app_id');
     const configuredAppId = this.configService.getOrThrow<string>('zalo.appId');
     if (appId !== configuredAppId) {
@@ -141,6 +151,9 @@ export class ZaloDeliveryWebhookService {
   }
 
   private optionalString(value: unknown): string | null {
+    if (typeof value === 'number' && Number.isSafeInteger(value)) {
+      return String(value);
+    }
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   }
 

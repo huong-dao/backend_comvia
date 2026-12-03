@@ -729,7 +729,7 @@ enum ZaloWebhookSignatureStatus {
 }
 
 // Mọi sự kiện Zalo gửi thẳng vào Webhook URL của app (POST /webhooks/zalo/events).
-// Giai đoạn quan sát: chỉ lưu + kiểm chữ ký, chưa xử lý nghiệp vụ.
+// Lưu mọi sự kiện + kết quả kiểm chữ ký; chỉ xử lý biên nhận ZNS (user_received_message có delivery_time).
 model ZaloWebhookEvent {
   id               String                     @id @default(cuid())
   /// sha256 của raw body — Zalo retry gửi lại đúng nội dung cũ, dùng để chống trùng.
@@ -743,6 +743,8 @@ model ZaloWebhookEvent {
   signatureVariant String?
   headersJson      Json
   rawBody          String
+  /// Kết quả xử lý nghiệp vụ, ví dụ DELIVERY_RECORDED / IGNORED_UNVERIFIED: INVALID; null = không áp dụng.
+  processingResult String?
   receivedAt       DateTime                   @default(now())
 
   @@index([eventName, receivedAt])

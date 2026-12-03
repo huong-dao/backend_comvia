@@ -18,6 +18,8 @@
 
 ## Quy tắc nhận yêu cầu
 
+10. [FE — Trạng thái "Đã nhận" của tin ZNS (ZNS-DELIVERED-01) — 2026-12-03](./fe-zns-delivered-2026-12-03.md): `providerDeliveredAt` bắt đầu có giá trị khi Zalo báo tin đã tới điện thoại; `null` là chưa xác nhận, không phải lỗi.
+
 - Chỉ triển khai thay đổi API sau khi BE phát hành handoff có task ID, role, request/response, validation và acceptance criteria.
 - Không tự thêm endpoint, field, quyền hoặc state machine chưa có trong guide.
 - Gửi câu hỏi UX/contract lại BE theo [PO-to-FE handoff](../planning/po-to-fe-handoff.md).

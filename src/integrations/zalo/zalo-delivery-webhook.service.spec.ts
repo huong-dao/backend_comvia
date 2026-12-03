@@ -108,4 +108,29 @@ describe('ZaloDeliveryWebhookService', () => {
       service.handleDelivery(payload, 'Bearer relay-secret'),
     ).resolves.toEqual({ ok: true, duplicate: true });
   });
+
+  it('recordDelivery applies an already-authenticated event without the relay token', async () => {
+    tx.zaloDeliveryEvent.create.mockResolvedValue({ id: 'event-1' });
+    await expect(service.recordDelivery(payload)).resolves.toEqual({
+      ok: true,
+      duplicate: false,
+      eventId: 'event-1',
+    });
+    expect(config.getOrThrow).not.toHaveBeenCalledWith(
+      'zalo.deliveryWebhookToken',
+    );
+  });
+
+  it('accepts a numeric sender OA id', async () => {
+    tx.zaloDeliveryEvent.create.mockResolvedValue({ id: 'event-1' });
+    tx.messageLog.findFirst.mockResolvedValue({
+      id: 'log-1',
+      providerTrackingId: 'tracking-1',
+      oaConnection: { connection: { oaId: '12345' } },
+    });
+
+    await expect(
+      service.recordDelivery({ ...payload, sender: { id: 12345 } }),
+    ).resolves.toMatchObject({ ok: true });
+  });
 });

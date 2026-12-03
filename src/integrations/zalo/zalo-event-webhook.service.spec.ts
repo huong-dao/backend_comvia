@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { ZaloEventWebhookService } from './zalo-event-webhook.service';
@@ -25,10 +26,19 @@ type CreatedEvent = {
 
 describe('ZaloEventWebhookService', () => {
   const create = jest.fn<Promise<unknown>, [{ data: CreatedEvent }]>();
-  const prisma = { zaloWebhookEvent: { create } };
+  const update = jest.fn<
+    Promise<unknown>,
+    [{ where: { id: string }; data: { processingResult: string } }]
+  >();
+  const prisma = { zaloWebhookEvent: { create, update } };
   const configValues: Record<string, string | undefined> = {};
   const config = { get: jest.fn((key: string) => configValues[key]) };
-  const service = new ZaloEventWebhookService(prisma as never, config as never);
+  const recordDelivery = jest.fn();
+  const service = new ZaloEventWebhookService(
+    prisma as never,
+    config as never,
+    { recordDelivery } as never,
+  );
 
   const event = {
     app_id: APP_ID,
@@ -45,7 +55,9 @@ describe('ZaloEventWebhookService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    create.mockResolvedValue({});
+    create.mockResolvedValue({ id: 'evt-1' });
+    update.mockResolvedValue({});
+    recordDelivery.mockResolvedValue({ ok: true, duplicate: false });
     configValues['zalo.oaSecretKey'] = SECRET;
     configValues['zalo.appId'] = APP_ID;
   });
@@ -64,6 +76,7 @@ describe('ZaloEventWebhookService', () => {
     expect(result).toEqual({
       duplicate: false,
       signature: { status: 'VALID', variant: 'raw' },
+      processingResult: 'DELIVERY_RECORDED',
     });
     expect(stored()).toMatchObject({
       eventName: 'user_received_message',
@@ -164,5 +177,110 @@ describe('ZaloEventWebhookService', () => {
 
     expect(result.signature.status).toBe('VALID');
     expect(stored().rawBody).toBe(JSON.stringify(event));
+  });
+
+  describe('ZNS delivery receipts', () => {
+    const signed = (body: Record<string, unknown>) => {
+      const bytes = JSON.stringify(body);
+      return {
+        rawBody: Buffer.from(bytes),
+        body,
+        headers: {
+          'x-zevent-signature': mac(bytes, String(body.timestamp)),
+          'x-zevent-server': 'ZNS',
+        },
+      };
+    };
+    const processingResultWritten = () => update.mock.calls[0]?.[0];
+
+    it('records delivery for a verified user_received_message with delivery_time', async () => {
+      const result = await service.receive(signed(event));
+
+      expect(recordDelivery).toHaveBeenCalledWith(event);
+      expect(result.processingResult).toBe('DELIVERY_RECORDED');
+      expect(processingResultWritten()).toEqual({
+        where: { id: 'evt-1' },
+        data: { processingResult: 'DELIVERY_RECORDED' },
+      });
+    });
+
+    it('never touches MessageLog when the signature is not VALID', async () => {
+      const result = await service.receive({
+        rawBody: Buffer.from(raw),
+        body: event,
+        headers: { 'x-zevent-signature': 'forged' },
+      });
+
+      expect(recordDelivery).not.toHaveBeenCalled();
+      expect(result.processingResult).toBe('IGNORED_UNVERIFIED: INVALID');
+    });
+
+    it('ignores the OA follower-message receipt (same event name, no delivery_time)', async () => {
+      const oaReceipt = {
+        app_id: APP_ID,
+        event_name: 'user_received_message',
+        sender: { id: 'OA1' },
+        recipient: { id: 'zalo-user-1' },
+        message: { msg_id: 'm2' },
+        timestamp: '1540363714911',
+      };
+
+      const result = await service.receive(signed(oaReceipt));
+
+      expect(recordDelivery).not.toHaveBeenCalled();
+      expect(result.processingResult).toBe('IGNORED_NOT_ZNS');
+    });
+
+    it('stores other events without processing them', async () => {
+      const result = await service.receive(
+        signed({ app_id: APP_ID, event_name: 'follow', timestamp: '1' }),
+      );
+
+      expect(recordDelivery).not.toHaveBeenCalled();
+      expect(result.processingResult).toBeNull();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('records why a receipt was rejected (e.g. unknown msg_id)', async () => {
+      recordDelivery.mockRejectedValue(
+        new BadRequestException('Unknown Zalo provider message'),
+      );
+
+      const result = await service.receive(signed(event));
+
+      expect(result.processingResult).toBe(
+        'DELIVERY_REJECTED: Unknown Zalo provider message',
+      );
+    });
+
+    it('records an unexpected processing failure instead of throwing', async () => {
+      recordDelivery.mockRejectedValue(new Error('db down'));
+
+      const result = await service.receive(signed(event));
+
+      expect(result.processingResult).toBe('DELIVERY_FAILED: Error: db down');
+    });
+
+    it('reports an already-recorded delivery as a duplicate', async () => {
+      recordDelivery.mockResolvedValue({ ok: true, duplicate: true });
+
+      const result = await service.receive(signed(event));
+
+      expect(result.processingResult).toBe('DELIVERY_DUPLICATE');
+    });
+
+    it('does not process a retried event again', async () => {
+      create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('dup', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+
+      const result = await service.receive(signed(event));
+
+      expect(result.duplicate).toBe(true);
+      expect(recordDelivery).not.toHaveBeenCalled();
+    });
   });
 });
