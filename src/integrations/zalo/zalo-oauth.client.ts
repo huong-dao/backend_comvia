@@ -4,6 +4,26 @@ import type { ZaloOaInfoResponse, ZaloTokenResponse } from './zalo.types';
 
 const TOKEN_REQUEST_TIMEOUT_MS = 10_000;
 
+/** "TypeError: fetch failed | cause=ETIMEDOUT: connect ETIMEDOUT 1.2.3.4:443" */
+export function describeFetchError(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error).slice(0, 300);
+  }
+  const parts = [`${error.name}: ${error.message}`];
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause instanceof Error) {
+    const code = (cause as { code?: unknown }).code;
+    parts.push(
+      `cause=${typeof code === 'string' ? code : cause.name}: ${cause.message}`,
+    );
+  } else if (typeof cause === 'string' || typeof cause === 'number') {
+    parts.push(`cause=${cause}`);
+  } else if (cause !== undefined) {
+    parts.push(`cause=${JSON.stringify(cause)}`);
+  }
+  return parts.join(' | ').slice(0, 300);
+}
+
 /**
  * A Zalo token request that did not yield a token. `permanent` is true when
  * Zalo answered and refused (e.g. invalid/used refresh token), so retrying with
@@ -115,7 +135,7 @@ export class ZaloOAuthClient {
     body: URLSearchParams,
   ): Promise<ZaloTokenResponse> {
     let response: Response;
-    let payload: ZaloTokenResponse;
+    let text: string;
     try {
       response = await fetch('https://oauth.zaloapp.com/v4/oa/access_token', {
         method: 'POST',
@@ -126,12 +146,31 @@ export class ZaloOAuthClient {
         body,
         signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS),
       });
-      payload = (await response.json()) as ZaloTokenResponse;
+      text = await response.text();
     } catch (error) {
-      this.logger.error(
-        `[Zalo OAuth] Token request unreachable: ${String(error)}`,
+      // undici reports "fetch failed"; the useful part (ENOTFOUND, ETIMEDOUT,
+      // ECONNREFUSED, ENETUNREACH, certificate errors...) is in error.cause.
+      const detail = describeFetchError(error);
+      this.logger.error(`[Zalo OAuth] Token request unreachable: ${detail}`);
+      throw new ZaloTokenRequestError(
+        `Zalo token request unreachable: ${detail}`,
+        false,
       );
-      throw new ZaloTokenRequestError('Zalo token request unreachable', false);
+    }
+
+    let payload: ZaloTokenResponse;
+    try {
+      payload = JSON.parse(text) as ZaloTokenResponse;
+    } catch {
+      // Zalo answers JSON even for errors; anything else is a proxy/gateway
+      // page in between, so the credentials may still be fine.
+      this.logger.error(
+        `[Zalo OAuth] Token response is not JSON (HTTP ${response.status}): ${text.slice(0, 300)}`,
+      );
+      throw new ZaloTokenRequestError(
+        `Zalo token response is not JSON (HTTP ${response.status})`,
+        false,
+      );
     }
 
     if (!response.ok || !payload.access_token) {

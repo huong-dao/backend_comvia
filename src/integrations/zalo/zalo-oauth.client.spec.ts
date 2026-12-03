@@ -73,7 +73,10 @@ describe('ZaloOAuthClient', () => {
       global.fetch = jest.fn().mockResolvedValue({
         ok: status >= 200 && status < 300,
         status,
-        json: () => Promise.resolve(body),
+        text: () =>
+          Promise.resolve(
+            typeof body === 'string' ? body : JSON.stringify(body),
+          ),
       });
     };
 
@@ -96,14 +99,51 @@ describe('ZaloOAuthClient', () => {
       expect((error as ZaloTokenRequestError).permanent).toBe(false);
     });
 
-    it('treats a network failure as transient', async () => {
-      global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
+    it('treats a network failure as transient and reports its root cause', async () => {
+      const cause = Object.assign(
+        new Error('connect ETIMEDOUT 2402:1e60:1::14:443'),
+        { code: 'ETIMEDOUT' },
+      );
+      global.fetch = jest
+        .fn()
+        .mockRejectedValue(new TypeError('fetch failed', { cause }));
 
       const error = await client()
         .refreshAccessToken('rt')
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ZaloTokenRequestError);
       expect((error as ZaloTokenRequestError).permanent).toBe(false);
+      expect((error as Error).message).toBe(
+        'Zalo token request unreachable: TypeError: fetch failed | cause=ETIMEDOUT: connect ETIMEDOUT 2402:1e60:1::14:443',
+      );
+    });
+
+    it('treats a non-JSON answer (proxy/gateway page) as transient', async () => {
+      respond(502, '<html>Bad Gateway</html>');
+
+      const error = await client()
+        .refreshAccessToken('rt')
+        .catch((e: unknown) => e);
+      expect((error as ZaloTokenRequestError).permanent).toBe(false);
+      expect((error as Error).message).toBe(
+        'Zalo token response is not JSON (HTTP 502)',
+      );
+    });
+
+    it('reports a timeout as such', async () => {
+      global.fetch = jest
+        .fn()
+        .mockRejectedValue(
+          new DOMException(
+            'The operation was aborted due to timeout',
+            'TimeoutError',
+          ),
+        );
+
+      const error = await client()
+        .refreshAccessToken('rt')
+        .catch((e: unknown) => e);
+      expect((error as Error).message).toContain('TimeoutError');
     });
 
     it('returns the tokens on success', async () => {
