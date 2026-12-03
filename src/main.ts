@@ -6,7 +6,11 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   // const app = await NestFactory.create(AppModule);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: Zalo event webhooks are signed over the exact JSON bytes sent
+  // (X-ZEvent-Signature), so the unparsed body must be kept (req.rawBody).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
   app.setGlobalPrefix('api/v1');
   // --- THÊM DÒNG NÀY ĐỂ PUBLIC THƯ MỤC ẢNH ---
   app.useStaticAssets(join(process.cwd(), 'public'), {

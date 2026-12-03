@@ -5,17 +5,25 @@ import {
   HttpCode,
   HttpStatus,
   Headers,
+  Logger,
+  Req,
 } from '@nestjs/common';
+import type { RawBodyRequest } from '@nestjs/common';
+import type { Request } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { ZaloDeliveryWebhookService } from '../integrations/zalo/zalo-delivery-webhook.service';
+import { ZaloEventWebhookService } from '../integrations/zalo/zalo-event-webhook.service';
 import { TopupsService } from '../topups/topups.service';
 
 @Public()
 @Controller('webhooks') // Đường dẫn sẽ là /api/v1/webhooks (nếu có set global prefix)
 export class WebhooksController {
+  private readonly logger = new Logger(WebhooksController.name);
+
   constructor(
     private readonly topupsService: TopupsService,
     private readonly zaloDeliveryWebhookService: ZaloDeliveryWebhookService,
+    private readonly zaloEventWebhookService: ZaloEventWebhookService,
   ) {}
 
   // Pay2S có 2 cơ chế báo giao dịch khác nhau, cả hai đều có thể gọi vào
@@ -51,5 +59,31 @@ export class WebhooksController {
     @Headers('authorization') authorization?: string,
   ) {
     return this.zaloDeliveryWebhookService.handleDelivery(body, authorization);
+  }
+
+  /**
+   * Webhook URL registered on the Zalo app (Zalo POSTs OA/ZBS events here,
+   * including the "Kiểm tra" probe). Zalo requires 200 within 2 seconds, and
+   * any other answer gets the webhook reported as not working, so this always
+   * answers 200 — even for bad signatures or storage errors, which are logged.
+   */
+  @Post('zalo/events')
+  @HttpCode(HttpStatus.OK)
+  async handleZaloEvents(
+    @Req() req: RawBodyRequest<Request>,
+    @Body() body: unknown,
+  ) {
+    try {
+      await this.zaloEventWebhookService.receive({
+        rawBody: req.rawBody,
+        body,
+        headers: req.headers,
+      });
+    } catch (error) {
+      this.logger.error(
+        `[Zalo webhook] failed to record event: ${String(error)}`,
+      );
+    }
+    return { ok: true };
   }
 }

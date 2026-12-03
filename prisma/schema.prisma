@@ -721,6 +721,34 @@ model ZaloDeliveryEvent {
   @@index([messageLogId, deliveryTime])
 }
 
+enum ZaloWebhookSignatureStatus {
+  VALID
+  INVALID
+  MISSING
+  NOT_CONFIGURED
+}
+
+// Mọi sự kiện Zalo gửi thẳng vào Webhook URL của app (POST /webhooks/zalo/events).
+// Giai đoạn quan sát: chỉ lưu + kiểm chữ ký, chưa xử lý nghiệp vụ.
+model ZaloWebhookEvent {
+  id               String                     @id @default(cuid())
+  /// sha256 của raw body — Zalo retry gửi lại đúng nội dung cũ, dùng để chống trùng.
+  bodyHash         String                     @unique
+  eventName        String?
+  appId            String?
+  oaId             String?
+  numRetry         Int?
+  signatureStatus  ZaloWebhookSignatureStatus
+  /// Cách serialize body khớp chữ ký khi VALID: "raw" hoặc "reserialized".
+  signatureVariant String?
+  headersJson      Json
+  rawBody          String
+  receivedAt       DateTime                   @default(now())
+
+  @@index([eventName, receivedAt])
+  @@index([receivedAt])
+}
+
 enum CampaignStatus {
   DRAFT
   READY

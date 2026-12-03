@@ -27,6 +27,12 @@ export default registerAs('zalo', () => ({
   oauthWebhookToken: process.env.ZALO_OAUTH_WEBHOOK_TOKEN,
   /** Alphanumeric prefix only; Zalo rejects special characters in tracking_id. */
   znsTrackingId: process.env.ZALO_ZNS_TRACKING_ID || 'zns',
+  /**
+   * "OA Secret Key" shown on the app's Webhook page in Zalo for Developers.
+   * Zalo signs every event POSTed to the Webhook URL with it
+   * (X-ZEvent-Signature). Not the app secret used for OAuth.
+   */
+  oaSecretKey: process.env.ZALO_OA_SECRET_KEY,
   /** Shared bearer token accepted only from the trusted Zalo webhook relay. */
   deliveryWebhookToken: process.env.ZALO_ZNS_WEBHOOK_TOKEN,
 }));
