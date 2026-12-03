@@ -50,10 +50,6 @@ export class ZaloOAuthClient {
     return this.configService.getOrThrow<string>('zalo.appId');
   }
 
-  private get secretKey(): string {
-    return this.configService.getOrThrow<string>('zalo.secretKey');
-  }
-
   get redirectUri(): string {
     return this.configService.getOrThrow<string>('zalo.oauthRedirectUri');
   }
@@ -134,13 +130,26 @@ export class ZaloOAuthClient {
   private async requestToken(
     body: URLSearchParams,
   ): Promise<ZaloTokenResponse> {
+    // Read config before the network call: a missing ZALO_SECRET_KEY is a
+    // configuration error, not an unreachable Zalo, and must say so.
+    const secretKey = this.configService.get<string>('zalo.secretKey');
+    if (!secretKey) {
+      this.logger.error(
+        '[Zalo OAuth] ZALO_SECRET_KEY is not set: cannot exchange or refresh Zalo tokens',
+      );
+      throw new ZaloTokenRequestError(
+        'Comvia is missing ZALO_SECRET_KEY (Zalo app secret key)',
+        false,
+      );
+    }
+
     let response: Response;
     let text: string;
     try {
       response = await fetch('https://oauth.zaloapp.com/v4/oa/access_token', {
         method: 'POST',
         headers: {
-          secret_key: this.secretKey,
+          secret_key: secretKey,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body,

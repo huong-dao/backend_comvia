@@ -4,6 +4,7 @@ import { ZaloOAuthClient, ZaloTokenRequestError } from './zalo-oauth.client';
 function createClient(values: Record<string, string | boolean>) {
   const configService = {
     getOrThrow: jest.fn((key: string) => values[key]),
+    get: jest.fn((key: string) => values[key]),
   };
   return new ZaloOAuthClient(configService as unknown as ConfigService);
 }
@@ -79,6 +80,19 @@ describe('ZaloOAuthClient', () => {
           ),
       });
     };
+
+    it('reports a missing ZALO_SECRET_KEY as a configuration error without calling Zalo', async () => {
+      global.fetch = jest.fn();
+
+      const error = await createClient({ 'zalo.appId': 'zalo-app' })
+        .refreshAccessToken('rt')
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ZaloTokenRequestError);
+      expect((error as Error).message).toBe(
+        'Comvia is missing ZALO_SECRET_KEY (Zalo app secret key)',
+      );
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
 
     it('treats a refusal from Zalo as permanent', async () => {
       respond(200, { error: -118, error_name: 'Invalid refresh token' });
