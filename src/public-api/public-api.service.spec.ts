@@ -219,6 +219,127 @@ describe('PublicApiService template read APIs', () => {
     );
   });
 
+  it('returns full view fields in the list, without OA/provider ids', async () => {
+    const prisma = {
+      ...activeWorkspace,
+      template: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new PublicApiService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.listApprovedTemplates({ workspaceId: 'workspace-1' });
+
+    const [args] = prisma.template.findMany.mock.calls[0] as [
+      { select: Record<string, unknown> },
+    ];
+    const { select } = args;
+    expect(select).toMatchObject({
+      content: true,
+      secondaryContent: true,
+      content2: true,
+      secondaryContent2: true,
+      otpExpiryMinutes: true,
+      placeholder_labels: true,
+      placeholderOrder: true,
+    });
+    expect(select.ctaButtons).toBeDefined();
+    expect(select).not.toHaveProperty('oaConnectionId');
+    expect(select).not.toHaveProperty('providerTemplateId');
+  });
+
+  it('returns a plain array when no page/limit is given (backward compatible)', async () => {
+    const rows = [{ id: 'template-1' }];
+    const prisma = {
+      ...activeWorkspace,
+      template: {
+        findMany: jest.fn().mockResolvedValue(rows),
+        count: jest.fn(),
+      },
+    };
+    const service = new PublicApiService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const result = await service.listApprovedTemplates(
+      { workspaceId: 'workspace-1' },
+      {},
+    );
+
+    expect(result).toBe(rows);
+    const [listArgs] = prisma.template.findMany.mock.calls[0] as [object];
+    expect(listArgs).not.toHaveProperty('take');
+    expect(prisma.template.count).not.toHaveBeenCalled();
+  });
+
+  it('paginates and returns { data, meta } when page/limit is given', async () => {
+    const rows = [{ id: 'template-3' }];
+    const prisma = {
+      ...activeWorkspace,
+      template: {
+        findMany: jest.fn().mockResolvedValue(rows),
+        count: jest.fn().mockResolvedValue(25),
+      },
+    };
+    const service = new PublicApiService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const result = await service.listApprovedTemplates(
+      { workspaceId: 'workspace-1' },
+      { page: 2, limit: 10 },
+    );
+
+    expect(prisma.template.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 10, take: 10 }),
+    );
+    expect(prisma.template.count).toHaveBeenCalledWith({
+      where: { workspaceId: 'workspace-1', status: 'APPROVED' },
+    });
+    expect(result).toEqual({
+      data: rows,
+      meta: { page: 2, limit: 10, total: 25, totalPages: 3 },
+    });
+  });
+
+  it('defaults limit to 20 when only page is given', async () => {
+    const prisma = {
+      ...activeWorkspace,
+      template: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
+    };
+    const service = new PublicApiService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.listApprovedTemplates(
+      { workspaceId: 'workspace-1' },
+      { page: 1 },
+    );
+
+    expect(prisma.template.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 0, take: 20 }),
+    );
+  });
+
   it('scopes detail lookup by id or code, workspace and APPROVED', async () => {
     const prisma = {
       ...activeWorkspace,
@@ -234,10 +355,7 @@ describe('PublicApiService template read APIs', () => {
       {} as never,
     );
 
-    await service.getApprovedTemplate(
-      { workspaceId: 'workspace-1' },
-      '123456',
-    );
+    await service.getApprovedTemplate({ workspaceId: 'workspace-1' }, '123456');
 
     expect(prisma.template.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({

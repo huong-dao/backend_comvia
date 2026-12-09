@@ -436,7 +436,8 @@ approved --> disabled
 
 - Hệ thống bên ngoài dùng API key (header `x-api-key`, hoặc `?api_key=`) để tra cứu mẫu tin trước khi gửi: `GET /public/templates` (danh sách) và `GET /public/templates/:templateId` (chi tiết, `:templateId` nhận id hoặc code 6 số).
 - Phạm vi dữ liệu: chỉ template của workspace gắn với API key và có trạng thái `APPROVED`; template `DRAFT`/`SUBMITTED`/`REJECTED`/… và template workspace khác coi như không tồn tại. Workspace không `ACTIVE` bị từ chối như các endpoint `/public/*` khác (BR-WS-05).
-- Danh sách trả: `id`, `code`, `name`, `title`, `type`, `status`, `placeholdersJson`. Chi tiết trả thêm: `content` và nội dung phụ (`secondaryContent`, `content2`, `secondaryContent2`), `otpExpiryMinutes`, `placeholder_labels`, `placeholderOrder`, `oaConnectionId`, `providerTemplateId`, `ctaButtons` (`type`, `label`, `target`, `position`).
+- Danh sách trả đủ dữ liệu để hệ thống ngoài hiển thị mẫu tin (từ 2026-12-09, ví dụ plugin WordPress): `id`, `code`, `name`, `title`, `type`, `status`, `placeholdersJson`, `placeholder_labels`, `placeholderOrder`, `content` và nội dung phụ (`secondaryContent`, `content2`, `secondaryContent2`), `otpExpiryMinutes`, `ctaButtons` (`type`, `label`, `target`, `position`, sắp theo `position`). Danh sách **không** trả `oaConnectionId`, `providerTemplateId`; chi tiết trả thêm hai trường này.
+- Phân trang danh sách là tuỳ chọn (`?page=`, `?limit=` tối đa 100, mặc định 20 khi chỉ truyền `page`): có `page` hoặc `limit` → trả `{ data, meta: { page, limit, total, totalPages } }`; không truyền cả hai → trả mảng toàn bộ như trước (tương thích ngược). Sắp xếp mới nhất trước.
 - Không trả giá (đơn giá template/CTA), `trackingId`, lý do từ chối/revision hay dữ liệu nội bộ khác. Chỉ đọc: không ghi log tin nhắn, không trừ ví, không yêu cầu subscription (khác API gửi tin, BR-SUB-04).
 - Template không tồn tại / không `APPROVED` → `400` (giữ hành vi hiện có để không phá client).
 

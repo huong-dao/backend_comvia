@@ -9,6 +9,7 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 | SUB-01 | PO request 2026-11-23 | Quản lý Subscription (gói, mua QR Pay2S, chặn gửi tin khi hết hạn, email nhắc) | — | — | Đã deploy lên server (dev xác nhận 2026-11-23; code ở commit `35452c2` trên `dev2`, kèm migration `20261123100000_subscriptions`). FE đã tích hợp (FE commit `ba5a7f3` nhánh `dev`, chưa smoke với server thật). Không chạy smoke test mua gói thật (quyết định dev 2026-11-23), thay bằng theo dõi, xem `docs/handoff/sub-01-monitoring-runbook.md`. Còn lại: cấp gói cho workspace cũ, deploy đợt `PAY2S_UNAVAILABLE`, chốt các điểm FE nêu |
 | TPLLIB-01 | PO request 2026-11-25 | Thư viện mẫu tin (Admin CRUD mẫu + danh mục; user xem/lọc/dùng để điền sẵn; ẩn với STAFF) | — | — | Code + docs + FE handoff xong trên `dev2`; migration `20261125100000_template_library` chưa deploy |
 | PUBLIC-TPL-01 | PO request 2026-11-25 | Public API đọc template bằng API key (list + detail, BR-PUBLICAPI-02) | — | — | Code + docs xong trên `dev2`; chưa deploy |
+| PUBLIC-TPL-02 | User request 2026-12-09 (plugin WordPress xem mẫu tin) | `GET /public/templates` trả đủ nội dung hiển thị (không `oaConnectionId`/`providerTemplateId`) + phân trang tuỳ chọn `page`/`limit` | PUBLIC-TPL-01 | Có | Code + test + docs xong trên `dev2`; chưa deploy. **Owner:** BE → DevOps. **Next:** deploy `dev2`, smoke `GET /public/templates` và `?page=1&limit=5` bằng `x-api-key` thật |
 | OA-DIRECT-01 | User request 2026-12-03 | Zalo redirect thẳng về Comvia (`GET /oa/auth/callback`), bỏ phụ thuộc relay `id.onweb.asia` | — | — | Code + test + docs xong trên `dev2`; chưa deploy, chưa đổi redirect URI trên Zalo Console |
 | OA-REFRESH-01 | User request 2026-12-03 | Tự kết nối lại OA bằng refresh token khi gửi tin (kể cả OA đang `TOKEN_EXPIRED`), chống refresh đồng thời | — | Có (độc lập OA-DIRECT-01) | Code + test + docs xong trên `dev2`; chưa deploy |
 | OA-INFO-01 | User request 2026-12-03 | Kết nối OA không còn ghi `oaId` giả khi `getOaInfo` lỗi | — | Có | Code + test + docs xong trên `dev2`; chưa deploy |
@@ -65,6 +66,12 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 - **Quyết định đã chốt:** chỉ xóa danh mục khi không còn mẫu tin (PO 2026-11-25, FK `RESTRICT`). BE tự chọn, chưa cần PO duyệt: không có cờ ẩn/hiện; không ghi nhận nguồn khi user dùng mẫu.
 - **Checks:** `npx jest src/template-library` 14/14 PASS; `tsc` chỉ còn 2 lỗi cũ ở `templates.service.spec.ts`; eslint file production sạch (spec có lỗi `no-unsafe-*` kiểu mock như debt hiện có). Chưa chạy `test:e2e`, chưa chạy migration trên DB thật, chưa smoke.
 - **Owner:** BE → DevOps. **Next:** deploy `dev2` + `prisma migrate deploy`, rồi FE làm theo file handoff.
+
+### PUBLIC-TPL-02 — handoff (BE, 2026-12-09)
+
+- **Phạm vi:** `PublicApiService.listApprovedTemplates` dùng chung select `PUBLIC_TEMPLATE_VIEW_SELECT` với chi tiết (chi tiết thêm `oaConnectionId`, `providerTemplateId`). DTO mới `ListPublicTemplatesQueryDto` (`page`, `limit` ≤ 100, khai báo cả `api_key` vì ValidationPipe bật `forbidNonWhitelisted` và ApiKeyGuard đọc được key từ query). Không truyền `page`/`limit` → mảng như cũ; có → `{ data, meta }`. Chi tiết không đổi contract. Rule: BR-PUBLICAPI-02; FE guide §12.2–12.3.
+- **Checks:** `npx jest src/public-api` 12/12 PASS (mới 4 test: trường hiển thị, mảng khi không phân trang, `{data, meta}` + skip/take, limit mặc định 20); `npm run build` PASS; eslint `src/public-api`: code mới sạch, còn 8 lỗi `no-unsafe-*` có từ trước trong `public-api.service.spec.ts`. Chưa chạy `test:e2e`, chưa deploy/smoke với API key thật.
+- **Owner:** BE → DevOps. **Next:** deploy `dev2`, smoke `GET /public/templates` và `GET /public/templates?page=1&limit=5&api_key=...` (kiểm cả đường `api_key` trên query không bị 400).
 
 ### PUBLIC-TPL-01 — handoff (BE, 2026-11-25)
 

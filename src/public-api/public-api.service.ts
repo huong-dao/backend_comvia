@@ -3,6 +3,7 @@ import { MessageStatus, Prisma, SendType } from '@prisma/client';
 import { canAttemptOaSend } from '../oa/oa-connection-status.util';
 import { OaMessagingService } from '../oa/oa-messaging.service';
 import { assertOtpPayloadData } from '../templates/otp-template.util';
+import { ListPublicTemplatesQueryDto } from './dto/list-public-templates-query.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemConfigService } from '../system-config/system-config.service';
 import { WalletLedgerService } from '../wallet/wallet-ledger.service';
@@ -20,6 +21,28 @@ type PublicRequestContext = {
   workspaceId: string;
 };
 
+/** Trường template trả cho Public API, đủ để hệ thống ngoài hiển thị mẫu tin. */
+const PUBLIC_TEMPLATE_VIEW_SELECT = {
+  id: true,
+  type: true,
+  name: true,
+  code: true,
+  title: true,
+  status: true,
+  placeholdersJson: true,
+  placeholder_labels: true,
+  placeholderOrder: true,
+  content: true,
+  secondaryContent: true,
+  content2: true,
+  secondaryContent2: true,
+  otpExpiryMinutes: true,
+  ctaButtons: {
+    select: { type: true, label: true, target: true, position: true },
+    orderBy: { position: 'asc' },
+  },
+} satisfies Prisma.TemplateSelect;
+
 @Injectable()
 export class PublicApiService {
   constructor(
@@ -30,24 +53,49 @@ export class PublicApiService {
     private readonly subscriptionAccessService: SubscriptionAccessService,
   ) {}
 
-  async listApprovedTemplates(ctx: PublicRequestContext) {
+  /**
+   * Danh sách template APPROVED kèm đủ nội dung để hiển thị mẫu tin
+   * (không có `oaConnectionId`, `providerTemplateId`). Không truyền
+   * `page`/`limit` thì trả mảng toàn bộ; có thì trả `{ data, meta }`.
+   */
+  async listApprovedTemplates(
+    ctx: PublicRequestContext,
+    query: ListPublicTemplatesQueryDto = {},
+  ) {
     await this.assertActiveWorkspace(ctx.workspaceId);
-    return this.prismaService.template.findMany({
-      where: {
-        workspaceId: ctx.workspaceId,
-        status: 'APPROVED',
-      },
-      select: {
-        id: true,
-        type: true,
-        placeholdersJson: true,
-        name: true,
-        code: true,
-        title: true,
-        status: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const where: Prisma.TemplateWhereInput = {
+      workspaceId: ctx.workspaceId,
+      status: 'APPROVED',
+    };
+    const orderBy: Prisma.TemplateOrderByWithRelationInput[] = [
+      { createdAt: 'desc' },
+      { id: 'asc' },
+    ];
+
+    if (query.page === undefined && query.limit === undefined) {
+      return this.prismaService.template.findMany({
+        where,
+        select: PUBLIC_TEMPLATE_VIEW_SELECT,
+        orderBy,
+      });
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const [rows, total] = await Promise.all([
+      this.prismaService.template.findMany({
+        where,
+        select: PUBLIC_TEMPLATE_VIEW_SELECT,
+        orderBy,
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prismaService.template.count({ where }),
+    ]);
+    return {
+      data: rows,
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
   }
 
   /** `idOrCode` matches the template id or its workspace-unique code. */
@@ -60,26 +108,9 @@ export class PublicApiService {
         status: 'APPROVED',
       },
       select: {
-        id: true,
-        type: true,
-        name: true,
-        code: true,
-        title: true,
-        placeholdersJson: true,
-        placeholder_labels: true,
-        placeholderOrder: true,
-        status: true,
+        ...PUBLIC_TEMPLATE_VIEW_SELECT,
         oaConnectionId: true,
         providerTemplateId: true,
-        content: true,
-        secondaryContent: true,
-        content2: true,
-        secondaryContent2: true,
-        otpExpiryMinutes: true,
-        ctaButtons: {
-          select: { type: true, label: true, target: true, position: true },
-          orderBy: { position: 'asc' },
-        },
       },
     });
 

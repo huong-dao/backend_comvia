@@ -1709,8 +1709,11 @@ Tất cả endpoint `/public/*` chặn workspace không tồn tại hoặc khác
 
 ### 12.2 List approved templates
 - `GET /public/templates`
+- `GET /public/templates?page=1&limit=20` (phân trang, từ 2026-12-09)
 
-Response:
+Từ 2026-12-09 mỗi phần tử trả đủ nội dung để hiển thị mẫu tin (ví dụ plugin WordPress), không cần gọi chi tiết từng mẫu.
+
+Response khi **không** truyền `page`/`limit` (mảng toàn bộ, như trước):
 ```json
 [
   {
@@ -1719,18 +1722,36 @@ Response:
     "code": "482391",
     "title": "Tiêu đề hiển thị",
     "type": "TEXT",
+    "status": "APPROVED",
     "placeholdersJson": {},
-    "status": "APPROVED"
+    "placeholder_labels": {},
+    "placeholderOrder": [],
+    "content": "Xin chào <customer_name>, ...",
+    "secondaryContent": null,
+    "content2": null,
+    "secondaryContent2": null,
+    "otpExpiryMinutes": null,
+    "ctaButtons": [
+      { "type": "BUSINESS_WEBSITE", "label": "Xem chi tiết", "target": "https://...", "position": 1 }
+    ]
   }
 ]
 ```
 
-Chỉ trả template `APPROVED` của workspace gắn với API key, mới nhất trước (không phân trang). Không trả giá hay dữ liệu nội bộ (BR-PUBLICAPI-02).
+Response khi truyền `page` hoặc `limit` (`limit` 1–100, mặc định 20; `page` mặc định 1):
+```json
+{
+  "data": [ { "...": "cùng cấu trúc phần tử như trên" } ],
+  "meta": { "page": 1, "limit": 20, "total": 45, "totalPages": 3 }
+}
+```
+
+Chỉ trả template `APPROVED` của workspace gắn với API key, mới nhất trước. Danh sách không trả `oaConnectionId`, `providerTemplateId` (chỉ có ở chi tiết), không trả giá hay dữ liệu nội bộ (BR-PUBLICAPI-02).
 
 ### 12.3 Get template detail
 - `GET /public/templates/:templateId`
 
-`:templateId` nhận **id** hoặc **code** (6 chữ số) của template, ví dụ `/public/templates/123456`. Chỉ trả template `APPROVED` của workspace gắn với API key; không tìm thấy trả `400`. Response có thêm so với danh sách (từ 2026-11-25): `content`, `secondaryContent`, `content2`, `secondaryContent2`, `otpExpiryMinutes` (template OTP), `placeholder_labels`, `placeholderOrder`, `oaConnectionId`, `providerTemplateId`, `ctaButtons` (`[{ type, label, target, position }]`, sắp theo `position`). Không trả đơn giá. Endpoint chỉ đọc: không trừ ví, không cần subscription.
+`:templateId` nhận **id** hoặc **code** (6 chữ số) của template, ví dụ `/public/templates/123456`. Chỉ trả template `APPROVED` của workspace gắn với API key; không tìm thấy trả `400`. Response gồm mọi trường của phần tử danh sách (`content`, `secondaryContent`, `content2`, `secondaryContent2`, `otpExpiryMinutes`, `placeholder_labels`, `placeholderOrder`, `ctaButtons` `[{ type, label, target, position }]` sắp theo `position`), thêm `oaConnectionId`, `providerTemplateId`. Không trả đơn giá. Endpoint chỉ đọc: không trừ ví, không cần subscription.
 
 ### 12.4 Send public message
 - `POST /public/messages/send`
