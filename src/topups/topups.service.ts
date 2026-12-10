@@ -14,10 +14,8 @@ import { calculateTopupAmounts, TOPUP_VAT_RATE } from './topup-vat';
 import { verifyPay2sSignature } from '../integrations/pay2s/pay2s.util';
 import { Pay2sCollectionService } from '../integrations/pay2s/pay2s-collection.service';
 import { SubscriptionPaymentsService } from '../subscriptions/subscription-payments.service';
-import {
-  SUBSCRIPTION_BANK_CONTENT_PREFIX,
-  SUBSCRIPTION_CODE_PREFIX,
-} from '../subscriptions/subscription.constants';
+import { SUBSCRIPTION_CODE_PREFIX } from '../subscriptions/subscription.constants';
+import { matchPay2sBankContent } from '../integrations/pay2s/pay2s-bank-content.util';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { Pay2SWebhookDto } from './dto/pay2s-webhook.dto';
@@ -390,21 +388,28 @@ export class TopupsService {
     if (tx.transferType !== 'IN') return; // chỉ quan tâm tiền vào
 
     const content = tx.content?.trim() ?? '';
-    if (content.startsWith(SUBSCRIPTION_BANK_CONTENT_PREFIX)) {
-      await this.subscriptionPaymentsService.handleBankTransaction(tx, content);
+    // Ngân hàng có thể thêm chữ trước/sau nội dung, nên tìm mã ở bất kỳ vị
+    // trí nào thay vì đòi nội dung bắt đầu bằng mã.
+    const match = matchPay2sBankContent(content);
+    if (!match) {
+      // Tài khoản nhận tiền dùng chung với các khoản thu khác của công ty,
+      // nên giao dịch không mang mã Comvia là bình thường.
+      console.log(
+        `Pay2S WebHook: bỏ qua giao dịch không có mã đơn Comvia: "${content}"`,
+      );
       return;
     }
-    const CODE_PREFIX = 'COMVIA';
-    if (!content.startsWith(CODE_PREFIX)) {
-      console.error(
-        `Pay2S WebHook: content không đúng định dạng đơn nạp: "${content}"`,
+    if (match.kind === 'subscription') {
+      await this.subscriptionPaymentsService.handleBankTransaction(
+        tx,
+        `${SUBSCRIPTION_CODE_PREFIX}_${match.suffix}`,
       );
       return;
     }
 
     // orderInfo lúc tạo Collection Link = topupCode bỏ ký tự đặc biệt và
     // chữ "TOPUP" (xem createTopupWithPay2s) → suy ngược lại topupCode gốc.
-    const topupCode = `COMVIA_TOPUP_${content.slice(CODE_PREFIX.length)}`;
+    const topupCode = `COMVIA_TOPUP_${match.suffix}`;
 
     const topup = await this.prismaService.topupRequest.findUnique({
       where: { topupCode },

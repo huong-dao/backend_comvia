@@ -32,6 +32,10 @@ export default registerAs('pay2s', () => {
     apiSecret: process.env.PAY2S_API_SECRET ?? '',
     apiUrl: process.env.PAY2S_API_URL ?? '',
     partnerName: process.env.PAY2S_PARTNER_NAME || 'Comvia',
-    webhookTokens: process.env.PAY2S_WEBHOOK_TOKENS?.split(',') || [],
+    // Trim từng token: "a, b" trong .env không được làm hỏng token thứ hai.
+    webhookTokens: (process.env.PAY2S_WEBHOOK_TOKENS ?? '')
+      .split(',')
+      .map((token) => token.trim())
+      .filter(Boolean),
   };
 });

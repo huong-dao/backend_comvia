@@ -76,7 +76,7 @@ describe('SubscriptionPaymentsService', () => {
   it('activates a subscription and creates a SUBSCRIPTION order without touching the wallet', async () => {
     const { service, tx } = build();
 
-    await service.handleBankTransaction(bankTx(), 'COMVIASUBAB12CD34');
+    await service.handleBankTransaction(bankTx(), 'COMVIA_SUB_AB12CD34');
 
     expect(tx.subscriptionPurchase.updateMany).toHaveBeenCalledWith({
       where: { id: 'purchase-1', status: 'PENDING' },
@@ -108,7 +108,7 @@ describe('SubscriptionPaymentsService', () => {
       latestEndsAt: new Date('2027-01-01T00:00:00Z'),
     });
 
-    await service.handleBankTransaction(bankTx(), 'COMVIASUBAB12CD34');
+    await service.handleBankTransaction(bankTx(), 'COMVIA_SUB_AB12CD34');
 
     expect(tx.workspaceSubscription.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -123,7 +123,7 @@ describe('SubscriptionPaymentsService', () => {
 
     await service.handleBankTransaction(
       bankTx({ transferAmount: 2_000_000 }),
-      'COMVIASUBAB12CD34',
+      'COMVIA_SUB_AB12CD34',
     );
 
     expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe('SubscriptionPaymentsService', () => {
   it('does nothing on a duplicate callback (already paid)', async () => {
     const { service, tx } = build({ updateCount: 0 });
 
-    await service.handleBankTransaction(bankTx(), 'COMVIASUBAB12CD34');
+    await service.handleBankTransaction(bankTx(), 'COMVIA_SUB_AB12CD34');
 
     expect(tx.order.create).not.toHaveBeenCalled();
     expect(tx.workspaceSubscription.create).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe('SubscriptionPaymentsService', () => {
       }),
     );
 
-    await service.handleBankTransaction(bankTx(), 'COMVIASUBAB12CD34');
+    await service.handleBankTransaction(bankTx(), 'COMVIA_SUB_AB12CD34');
 
     expect(tx.subscriptionPurchase.updateMany).not.toHaveBeenCalled();
     expect(tx.order.create).not.toHaveBeenCalled();

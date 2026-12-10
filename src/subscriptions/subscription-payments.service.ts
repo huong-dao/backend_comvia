@@ -8,11 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { Pay2SWebhookDto } from '../topups/dto/pay2s-webhook.dto';
 import { Pay2sBankTransactionDto } from '../topups/dto/pay2s-bank-transaction-webhook.dto';
-import {
-  SUBSCRIPTION_BANK_CONTENT_PREFIX,
-  SUBSCRIPTION_CODE_PREFIX,
-  SUBSCRIPTION_PROVIDER,
-} from './subscription.constants';
+import { SUBSCRIPTION_PROVIDER } from './subscription.constants';
 import { computeSubscriptionPeriod } from './subscription-pricing';
 
 type Source = 'pay2s_ipn' | 'pay2s_bank_webhook';
@@ -71,18 +67,14 @@ export class SubscriptionPaymentsService {
     return { success: true };
   }
 
-  async handleBankTransaction(tx: Pay2sBankTransactionDto, content: string) {
-    const suffix = content
-      .slice(SUBSCRIPTION_BANK_CONTENT_PREFIX.length)
-      .match(/^[A-Za-z0-9]{8}/)?.[0];
-    if (!suffix) {
-      console.error(
-        `Pay2S WebHook: nội dung đơn subscription lỗi "${content}"`,
-      );
-      return;
-    }
-    const purchaseCode = `${SUBSCRIPTION_CODE_PREFIX}_${suffix}`.toUpperCase();
-
+  /**
+   * @param purchaseCode mã đơn COMVIA_SUB_<8 hex>, TopupsService đã tìm ra từ
+   * nội dung chuyển khoản (matchPay2sBankContent).
+   */
+  async handleBankTransaction(
+    tx: Pay2sBankTransactionDto,
+    purchaseCode: string,
+  ) {
     const purchase = await this.prismaService.subscriptionPurchase.findUnique({
       where: { purchaseCode },
     });

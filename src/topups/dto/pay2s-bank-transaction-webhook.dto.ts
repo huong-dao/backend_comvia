@@ -8,6 +8,7 @@ import {
 } from 'class-validator';
 
 export class Pay2sBankTransactionDto {
+  @Type(() => Number)
   @IsNumber()
   id: number;
 
@@ -30,6 +31,7 @@ export class Pay2sBankTransactionDto {
   @IsIn(['IN', 'OUT'])
   transferType: 'IN' | 'OUT';
 
+  @Type(() => Number)
   @IsNumber()
   transferAmount: number;
 
