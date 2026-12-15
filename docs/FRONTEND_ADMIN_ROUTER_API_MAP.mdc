@@ -79,7 +79,12 @@ Phạm vi:
 ```json
 {
   "data": [
-    { "id": "WS_ID", "name": "Demo Workspace", "slug": "demo-workspace", "status": "ACTIVE", "ownerUserId": "OWNER_ID", "createdAt": "..." }
+    {
+      "id": "WS_ID", "name": "Demo Workspace", "slug": "demo-workspace", "status": "ACTIVE", "ownerUserId": "OWNER_ID", "createdAt": "...",
+      "owner": { "id": "OWNER_ID", "fullName": "Nguyễn Văn A", "email": "a@x.vn", "billingPhone": "0900000000" },
+      "walletBalance": 1250000,
+      "subscription": { "state": "ACTIVE", "startsAt": "...", "endsAt": "...", "planName": "Gói 1 năm" }
+    }
   ],
   "meta": { "page": 1, "limit": 30, "total": 0, "totalPages": 0 }
 }
@@ -93,6 +98,17 @@ Sắp xếp: `createdAt` giảm dần. **Đây là breaking change so với bả
 - `ownerUserId`
 - `status`
 - `createdAt`
+- `owner.fullName`, `owner.email` (`fullName` có thể `null`)
+- `owner.billingPhone` — **không phải SĐT đăng ký của user** (hệ thống chưa lưu SĐT user): lấy từ hồ sơ xuất hóa đơn của workspace (`WorkspaceBillingProfile.phone`), `null` nếu chưa khai báo.
+- `walletBalance` — số dư ví (VND, `number`) của **owner**. Ví thuộc về user chứ không thuộc workspace, nên các workspace cùng một owner hiện cùng một số dư. `0` nếu owner chưa có ví.
+- `subscription` — một kỳ đại diện, hoặc `null` nếu workspace chưa từng có gói. Chọn theo thứ tự (cùng quy tắc với việc cho/chặn gửi tin):
+  1. Có kỳ đang hiệu lực → `state: "ACTIVE"`; `endsAt` là ngày hết hạn cuối cùng sau khi nối các kỳ mua cộng dồn liền kề.
+  2. Không có, nhưng có kỳ sắp tới → `state: "UPCOMING"` (kỳ bắt đầu sớm nhất).
+  3. Không có, nhưng từng có kỳ đã hết → `state: "EXPIRED"` (kỳ hết hạn gần nhất).
+
+  Kỳ đã `CANCELLED` bị bỏ qua. `planName` là tên gói của kỳ được chọn. Muốn xem toàn bộ các kỳ: `GET /admin/subscriptions?workspaceId=…`.
+
+Các field mới là **additive**, không đổi/bỏ field cũ.
 
 ### Row actions
 - Disable workspace:

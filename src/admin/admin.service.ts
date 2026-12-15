@@ -8,6 +8,10 @@ import {
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  SubscriptionPeriodInput,
+  summarizeWorkspaceSubscription,
+} from '../subscriptions/workspace-subscription-summary';
 import { WalletLedgerService } from '../wallet/wallet-ledger.service';
 import { AdjustWalletDto } from './dto/adjust-wallet.dto';
 import { ListOaConnectionsQueryDto } from './dto/list-oa-connections-query.dto';
@@ -78,13 +82,60 @@ export class AdminService {
           status: true,
           ownerUserId: true,
           createdAt: true,
+          owner: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              // Ví thuộc về owner (WalletAccount.ownerUserId), không thuộc workspace.
+              walletAccount: { select: { balance: true } },
+            },
+          },
+          // User không có cột phone; SĐT duy nhất là của hồ sơ xuất hóa đơn.
+          billingProfile: { select: { phone: true } },
         },
       }),
       this.prismaService.workspace.count({ where }),
     ]);
 
+    // Một query cho cả trang (tránh N+1), rồi chọn kỳ đại diện trong bộ nhớ.
+    const periodsByWorkspace = new Map<string, SubscriptionPeriodInput[]>();
+    if (data.length > 0) {
+      const periods = await this.prismaService.workspaceSubscription.findMany({
+        where: {
+          workspaceId: { in: data.map((w) => w.id) },
+          status: 'ACTIVE',
+        },
+        select: {
+          workspaceId: true,
+          startsAt: true,
+          endsAt: true,
+          plan: { select: { name: true } },
+        },
+      });
+      for (const period of periods) {
+        const list = periodsByWorkspace.get(period.workspaceId) ?? [];
+        list.push(period);
+        periodsByWorkspace.set(period.workspaceId, list);
+      }
+    }
+    const now = new Date();
+
     return {
-      data,
+      data: data.map(({ owner, billingProfile, ...workspace }) => ({
+        ...workspace,
+        owner: {
+          id: owner.id,
+          fullName: owner.fullName,
+          email: owner.email,
+          billingPhone: billingProfile?.phone ?? null,
+        },
+        walletBalance: Number(owner.walletAccount?.balance ?? 0),
+        subscription: summarizeWorkspaceSubscription(
+          periodsByWorkspace.get(workspace.id) ?? [],
+          now,
+        ),
+      })),
       meta: {
         page,
         limit,

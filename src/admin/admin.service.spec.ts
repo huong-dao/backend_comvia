@@ -122,11 +122,13 @@ describe('AdminService.listWorkspaces (ISSUE-004 pagination/filter)', () => {
   let service: AdminService;
   const prisma = {
     workspace: { findMany: jest.fn(), count: jest.fn() },
+    workspaceSubscription: { findMany: jest.fn() },
     $transaction: jest.fn(),
   };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    prisma.workspaceSubscription.findMany.mockResolvedValue([]);
     prisma.$transaction.mockImplementation((ops: Promise<unknown>[]) =>
       Promise.all(ops),
     );
@@ -143,8 +145,8 @@ describe('AdminService.listWorkspaces (ISSUE-004 pagination/filter)', () => {
   });
 
   it('defaults to page 1 / limit 30 and returns data + meta', async () => {
-    prisma.workspace.findMany.mockResolvedValue([{ id: 'ws-1' }]);
-    prisma.workspace.count.mockResolvedValue(1);
+    prisma.workspace.findMany.mockResolvedValue([]);
+    prisma.workspace.count.mockResolvedValue(0);
 
     const result = await service.listWorkspaces({});
 
@@ -152,9 +154,90 @@ describe('AdminService.listWorkspaces (ISSUE-004 pagination/filter)', () => {
       expect.objectContaining({ where: {}, skip: 0, take: 30 }),
     );
     expect(result).toEqual({
-      data: [{ id: 'ws-1' }],
-      meta: { page: 1, limit: 30, total: 1, totalPages: 1 },
+      data: [],
+      meta: { page: 1, limit: 30, total: 0, totalPages: 0 },
     });
+    // Trang rỗng: không cần query subscription.
+    expect(prisma.workspaceSubscription.findMany).not.toHaveBeenCalled();
+  });
+
+  it('enriches each row with owner, walletBalance and subscription using one subscription query', async () => {
+    const future = new Date(Date.now() + 30 * 86400000);
+    const past = new Date(Date.now() - 30 * 86400000);
+    prisma.workspace.findMany.mockResolvedValue([
+      {
+        id: 'ws-1',
+        name: 'A',
+        slug: 'a',
+        status: 'ACTIVE',
+        ownerUserId: 'u-1',
+        createdAt: past,
+        owner: {
+          id: 'u-1',
+          fullName: 'Owner 1',
+          email: 'o1@x.vn',
+          walletAccount: { balance: new Prisma.Decimal('1250000') },
+        },
+        billingProfile: { phone: '0900000000' },
+      },
+      {
+        id: 'ws-2',
+        name: 'B',
+        slug: 'b',
+        status: 'ACTIVE',
+        ownerUserId: 'u-2',
+        createdAt: past,
+        owner: {
+          id: 'u-2',
+          fullName: null,
+          email: 'o2@x.vn',
+          walletAccount: null,
+        },
+        billingProfile: null,
+      },
+    ]);
+    prisma.workspace.count.mockResolvedValue(2);
+    prisma.workspaceSubscription.findMany.mockResolvedValue([
+      {
+        workspaceId: 'ws-1',
+        startsAt: past,
+        endsAt: future,
+        plan: { name: 'Gói A' },
+      },
+    ]);
+
+    const result = await service.listWorkspaces({});
+
+    expect(prisma.workspaceSubscription.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.workspaceSubscription.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workspaceId: { in: ['ws-1', 'ws-2'] }, status: 'ACTIVE' },
+      }),
+    );
+    expect(result.data[0]).toMatchObject({
+      id: 'ws-1',
+      ownerUserId: 'u-1',
+      owner: {
+        id: 'u-1',
+        fullName: 'Owner 1',
+        email: 'o1@x.vn',
+        billingPhone: '0900000000',
+      },
+      walletBalance: 1250000,
+      subscription: {
+        state: 'ACTIVE',
+        startsAt: past,
+        endsAt: future,
+        planName: 'Gói A',
+      },
+    });
+    expect(result.data[1]).toMatchObject({
+      id: 'ws-2',
+      owner: { fullName: null, billingPhone: null },
+      walletBalance: 0,
+      subscription: null,
+    });
+    expect(result.data[0]).not.toHaveProperty('billingProfile');
   });
 
   it('builds a keyword OR filter against name/slug plus exact status and owner', async () => {

@@ -10,6 +10,7 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 | TPLLIB-01 | PO request 2026-11-25 | Thư viện mẫu tin (Admin CRUD mẫu + danh mục; user xem/lọc/dùng để điền sẵn; ẩn với STAFF) | — | — | Code + docs + FE handoff xong trên `dev2`; migration `20261125100000_template_library` chưa deploy |
 | PUBLIC-TPL-01 | PO request 2026-11-25 | Public API đọc template bằng API key (list + detail, BR-PUBLICAPI-02) | — | — | Code + docs xong trên `dev2`; chưa deploy |
 | PUBLIC-TPL-02 | User request 2026-12-09 (plugin WordPress xem mẫu tin) | `GET /public/templates` trả đủ nội dung hiển thị (không `oaConnectionId`/`providerTemplateId`) + phân trang tuỳ chọn `page`/`limit` | PUBLIC-TPL-01 | Có | Code + test + docs xong trên `dev2` (commit `ebf3af8`); chưa deploy. **Owner:** BE → DevOps. **Next:** deploy `dev2`, smoke `GET /public/templates` và `?page=1&limit=5` bằng `x-api-key` thật |
+| ADMIN-WS-01 | FE request 2026-12-15 (bảng workspace admin cần owner, ví, subscription) | `GET /admin/workspaces` thêm `owner {id, fullName, email, billingPhone}`, `walletBalance`, `subscription {state, startsAt, endsAt, planName} \| null` (field mới, không đổi field cũ) | — | Có | Code + test + docs xong trên `dev2` (commit: xem handoff bên dưới); chưa deploy. **Owner:** BE → DevOps → FE. **Next:** deploy `dev2`, FE bỏ gọi lặp `/admin/subscriptions` và đọc field mới |
 | OA-DIRECT-01 | User request 2026-12-03 | Zalo redirect thẳng về Comvia (`GET /oa/auth/callback`), bỏ phụ thuộc relay `id.onweb.asia` | — | — | Code + test + docs xong trên `dev2`; chưa deploy, chưa đổi redirect URI trên Zalo Console |
 | OA-REFRESH-01 | User request 2026-12-03 | Tự kết nối lại OA bằng refresh token khi gửi tin (kể cả OA đang `TOKEN_EXPIRED`), chống refresh đồng thời | — | Có (độc lập OA-DIRECT-01) | Code + test + docs xong trên `dev2`; chưa deploy |
 | OA-INFO-01 | User request 2026-12-03 | Kết nối OA không còn ghi `oaId` giả khi `getOaInfo` lỗi | — | Có | Code + test + docs xong trên `dev2`; chưa deploy |
@@ -66,6 +67,13 @@ Board chung, cập nhật liên tục. Phần đầu là ticket chẻ theo issue
 - **Quyết định đã chốt:** chỉ xóa danh mục khi không còn mẫu tin (PO 2026-11-25, FK `RESTRICT`). BE tự chọn, chưa cần PO duyệt: không có cờ ẩn/hiện; không ghi nhận nguồn khi user dùng mẫu.
 - **Checks:** `npx jest src/template-library` 14/14 PASS; `tsc` chỉ còn 2 lỗi cũ ở `templates.service.spec.ts`; eslint file production sạch (spec có lỗi `no-unsafe-*` kiểu mock như debt hiện có). Chưa chạy `test:e2e`, chưa chạy migration trên DB thật, chưa smoke.
 - **Owner:** BE → DevOps. **Next:** deploy `dev2` + `prisma migrate deploy`, rồi FE làm theo file handoff.
+
+### ADMIN-WS-01 — handoff (BE, 2026-12-15)
+
+- **Phạm vi:** `AdminService.listWorkspaces` join `owner` + `owner.walletAccount` + `billingProfile.phone`, và đúng 1 query `workspaceSubscription.findMany` (`workspaceId IN` các workspace của trang, `status ACTIVE`) rồi chọn kỳ đại diện bằng hàm thuần `summarizeWorkspaceSubscription` (`src/subscriptions/workspace-subscription-summary.ts`). Thứ tự chọn: ACTIVE (nối kỳ liền kề như `SubscriptionAccessService.getStatus`) → UPCOMING (sớm nhất) → EXPIRED (gần nhất) → `null`. Docs: `docs/FRONTEND_ADMIN_ROUTER_API_MAP.mdc` mục 3.
+- **Quyết định BE tự chọn (chưa PO duyệt):** (1) `owner.billingPhone` lấy từ hồ sơ xuất hóa đơn vì `User` không có cột phone, `null` nếu chưa khai báo; (2) `walletBalance` là số dư ví của **owner** (ví gắn user, không gắn workspace) nên workspace cùng owner hiện cùng số dư, `0` nếu chưa có ví, trả `number`; (3) thêm `UPCOMING`/`EXPIRED` ngoài `ACTIVE` để admin phân biệt "hết hạn" với "chưa có gói". Chưa thêm `User.phone`.
+- **Checks:** `npx jest src/admin src/subscriptions` 6 suites/42 PASS (mới: 8 test hàm chọn kỳ, 1 test làm giàu dữ liệu + 1 query subscription/trang); `npm run build` PASS; eslint 4 file đổi sạch; `tsc --noEmit` chỉ còn 2 lỗi cũ ở `templates.service.spec.ts`. Chưa chạy `test:e2e`, chưa deploy/smoke với dữ liệu thật.
+- **Owner:** BE → DevOps → FE. **Next:** deploy `dev2`, smoke `GET /admin/workspaces` bằng token ADMIN (kiểm workspace có gói, hết hạn, chưa có gói, owner chưa có ví).
 
 ### PUBLIC-TPL-02 — handoff (BE, 2026-12-09)
 
