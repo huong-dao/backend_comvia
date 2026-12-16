@@ -40,6 +40,16 @@ export class CreateFeedbackDto {
   website?: string;
 }
 
+/** Tham số lọc dùng chung cho mọi danh sách góp ý (Owner, Admin, website). */
+export type FeedbackListQuery = {
+  page?: number;
+  limit?: number;
+  category?: FeedbackCategory;
+  status?: FeedbackStatus;
+  keyword?: string;
+  unread?: boolean;
+};
+
 export class ReplyFeedbackDto {
   @IsString()
   @MinLength(1)
@@ -86,3 +96,59 @@ export class ListMyFeedbacksQueryDto extends PagingQueryDto {
 }
 
 export class ListAdminFeedbacksQueryDto extends PagingQueryDto {}
+
+// ---- Public API (x-api-key), BR-FEEDBACK-05 ---------------------------------
+// `api_key` chỉ là chỗ dự phòng để ApiKeyGuard đọc key từ body/query mà không
+// bị ValidationPipe (forbidNonWhitelisted) chặn; khuyến nghị dùng header.
+
+export class CreateSiteFeedbackDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  title!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(5000)
+  content!: string;
+
+  // Tên miền website phát sinh góp ý, ví dụ abc.com (được chuẩn hoá khi lưu).
+  @IsString()
+  @MinLength(1)
+  @MaxLength(255)
+  source!: string;
+
+  @IsOptional()
+  @IsString()
+  api_key?: string;
+}
+
+export class SiteSourceQueryDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(255)
+  source!: string;
+
+  @IsOptional()
+  @IsString()
+  api_key?: string;
+}
+
+export class ListSiteFeedbacksQueryDto extends SiteSourceQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 20;
+
+  @IsOptional()
+  @IsIn(FEEDBACK_STATUSES)
+  status?: FeedbackStatus;
+}

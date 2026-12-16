@@ -1114,6 +1114,8 @@ model Feedback {
   repliedById String?
   // Lần cuối Owner mở xem câu trả lời; chưa đọc khi null hoặc < repliedAt.
   ownerReadAt DateTime?
+  // Như ownerReadAt nhưng cho website bên thứ ba đọc qua Public API (BR-FEEDBACK-05).
+  siteReadAt  DateTime?
 
   author User @relation("FeedbackAuthor", fields: [authorId], references: [id], onDelete: Restrict)
 
@@ -1124,4 +1126,5 @@ model Feedback {
   @@index([category, createdAt])
   @@index([repliedAt])
   @@index([authorId, repliedAt, ownerReadAt])
+  @@index([workspaceId, createdAt])
 }

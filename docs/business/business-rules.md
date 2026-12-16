@@ -620,18 +620,30 @@ approved --> disabled
 
 ### BR-FEEDBACK-03: Nguồn (`source`)
 
-- Là text snapshot lúc tạo, không đổi theo dữ liệu gốc. `COMVIA`: server tự dựng `Workspace <tên> · Owner <họ tên> (<email>)` từ workspace trong header + user đăng nhập (client không gửi, không giả mạo được). `FIRMOPS`: là `website` client gửi lên (bắt buộc, ≤255 ký tự).
+- Là text snapshot lúc tạo, không đổi theo dữ liệu gốc. `COMVIA`: server tự dựng `Workspace <tên> · Owner <họ tên> (<email>)` từ workspace trong header + user đăng nhập (client không gửi, không giả mạo được). `FIRMOPS`: là tên miền website (Owner gửi `website`, Public API gửi `source`; bắt buộc, ≤255 ký tự), được **chuẩn hoá** khi lưu: chữ thường, bỏ scheme/đường dẫn/query/`www.` (`https://WWW.Abc.com/x` → `abc.com`); không phải tên miền → `400`.
 
 ### BR-FEEDBACK-04: Trả lời và trạng thái
 
 - Trạng thái suy ra từ `repliedAt`: chưa có = `PENDING` (chưa trả lời), có = `REPLIED`.
 - Admin `PUT /admin/feedbacks/:id/reply` ghi `reply`, `repliedAt`, `repliedById`; gọi lại sẽ **sửa** câu trả lời (audit `edited: true`). Owner thấy câu trả lời khi mở chi tiết góp ý.
 - Audit log: `feedback.created`, `feedback.replied`.
-- **Chưa đọc (badge menu Góp ý của Owner)** — thêm 2026-12-16: góp ý **chưa đọc** khi `repliedAt != null` và (`ownerReadAt == null` hoặc `ownerReadAt < repliedAt`). `ownerReadAt` là lần cuối Owner mở chi tiết góp ý có trả lời. Admin sửa câu trả lời (`repliedAt` mới) thì góp ý tính là chưa đọc lại: lần ghi trả lời xoá `ownerReadAt`, và việc đánh dấu đã đọc chỉ áp dụng nếu `repliedAt` chưa đổi kể từ lúc Owner mở (tránh ghi đè khi Admin sửa đúng lúc đó).
+- **Chưa đọc (badge menu Góp ý của Owner)** — thêm 2026-12-16: góp ý **chưa đọc** khi `repliedAt != null` và (`ownerReadAt == null` hoặc `ownerReadAt < repliedAt`). `ownerReadAt` là lần cuối Owner mở chi tiết góp ý có trả lời. Admin sửa câu trả lời (`repliedAt` mới) thì góp ý tính là chưa đọc lại: lần ghi trả lời xoá `ownerReadAt` (và `siteReadAt`, BR-FEEDBACK-05), và việc đánh dấu đã đọc chỉ áp dụng nếu `repliedAt` chưa đổi kể từ lúc Owner mở (tránh ghi đè khi Admin sửa đúng lúc đó).
 - Chỉ **Owner mở chi tiết** (`GET /feedbacks/:id`) mới đánh dấu đã đọc. Admin xem/trả lời, hay Owner xem danh sách, không đánh dấu. Số liệu chỉ đếm góp ý của chính Owner đó, theo user (không theo workspace).
 - Số "chưa trả lời" cho Admin không có endpoint riêng: dùng `meta.total` của `GET /admin/feedbacks?status=PENDING&limit=1`.
 
+### BR-FEEDBACK-05: Public API cho website bên thứ ba
+
+> Thêm 2026-12-16 (PO yêu cầu). Website bên thứ ba (Comvia FirmOps) tạo và xem góp ý hoàn toàn qua API, không lưu dữ liệu ở website. Đặc tả tích hợp: `docs/frontend/public-feedback-api-2026-12-16.md`.
+
+- Xác thực bằng API key (`x-api-key`) như `/public/*` khác; workspace không `ACTIVE` bị từ chối (`400`, BR-WS-05). Khuyến nghị gọi từ server của website, không đặt key trong JS trình duyệt; không mở CORS cho route này.
+- Góp ý tạo qua API có `category = FIRMOPS`, `source` = tên miền chuẩn hoá (BR-FEEDBACK-03), `workspaceId` = workspace của key, `authorId` = Owner của workspace đó (nên Owner cũng thấy chúng trong menu Góp ý của Comvia). Không lưu thông tin người góp ý (tên/email) ở website. Admin thấy chúng ở tab FIRMOPS với `source` là tên miền.
+- Phạm vi đọc: góp ý FIRMOPS của workspace gắn với key **và** đúng `source` (bắt buộc ở mọi request đọc). Phạm vi theo workspace, không theo từng key, để đổi/tạo lại key không làm mất lịch sử. Góp ý của `source` hoặc workspace khác coi như không tồn tại (`404`). `source` không được xác thực: ai có API key đọc được mọi `source` trong workspace.
+- Không có danh tính người dùng cuối: mọi người dùng website thấy chung một danh sách và chung trạng thái đã đọc.
+- Đã đọc của website là cột riêng `siteReadAt`, độc lập với `ownerReadAt` (Owner đọc ở Comvia không làm mất badge trên website và ngược lại). Quy tắc chưa đọc giống BR-FEEDBACK-04: có trả lời và (`siteReadAt` null hoặc < `repliedAt`). Chỉ `GET /public/feedbacks/:id` đánh dấu đã đọc.
+- Giới hạn tạo: tối đa **10 góp ý mỗi phút cho mỗi workspace**, vượt → `429`.
+- Audit `feedback.created` với `channel = public_api`, actor là Owner của workspace.
+
 ### Giả định cần PO xác nhận (FEEDBACK-01)
 
-- Góp ý `FIRMOPS` hiện được tạo qua cùng endpoint Owner với `category=FIRMOPS` + `website`; chưa có endpoint cho website FirmOps tự gửi bằng API key.
+- Góp ý `FIRMOPS` tạo được cả từ menu Owner (`category=FIRMOPS` + `website`) lẫn Public API (BR-FEEDBACK-05).
 - Owner không được thông báo (email/in-app) khi Admin trả lời; chỉ thấy khi mở menu Góp ý.

@@ -1897,6 +1897,8 @@ Owner gửi góp ý, Admin trả lời. **Đặc tả đầy đủ cho FE: [docs
 - Owner (`x-workspace-id`, chỉ OWNER): `POST /feedbacks`, `GET /feedbacks` (thêm `unread=true`, item có `isUnread`), `GET /feedbacks/unread-count` → `{ count }` (badge menu), `GET /feedbacks/:feedbackId` (mở chi tiết = đánh dấu đã đọc). Góp ý không sửa/xóa được sau khi tạo.
 - Admin: `GET /admin/feedbacks` (lọc `category`, `status`, `keyword`), `GET /admin/feedbacks/:feedbackId`, `PUT /admin/feedbacks/:feedbackId/reply`.
 
+- Website bên thứ ba (Public API, `x-api-key`, `source` = tên miền bắt buộc): `GET /public/feedbacks/unread-count`, `GET /public/feedbacks`, `GET /public/feedbacks/:feedbackId` (mở chi tiết = đã đọc), `POST /public/feedbacks`. Đặc tả: [docs/frontend/public-feedback-api-2026-12-16.md](frontend/public-feedback-api-2026-12-16.md). Rule: BR-FEEDBACK-05.
+
 ## 14A) Thư viện mẫu tin (TPLLIB-01)
 
 Kho mẫu tham khảo dùng chung do ADMIN quản lý; user chọn mẫu để điền sẵn form tạo/sửa mẫu tin. **Đặc tả đầy đủ cho FE: [docs/frontend/fe-template-library-2026-11-25.md](frontend/fe-template-library-2026-11-25.md).** Rule: BR-TPLLIB-01…05.

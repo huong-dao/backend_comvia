@@ -10,15 +10,20 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { MemberRole, UserRole } from '@prisma/client';
+import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { WorkspaceRoles } from '../common/decorators/workspace-roles.decorator';
+import { ApiKeyGuard } from '../common/guards/api-key.guard';
 import { WorkspaceHeaderGuard } from '../common/guards/workspace-header.guard';
 import { WorkspaceRolesGuard } from '../common/guards/workspace-roles.guard';
 import {
   CreateFeedbackDto,
+  CreateSiteFeedbackDto,
   ListAdminFeedbacksQueryDto,
   ListMyFeedbacksQueryDto,
+  ListSiteFeedbacksQueryDto,
   ReplyFeedbackDto,
+  SiteSourceQueryDto,
 } from './dto/feedback.dto';
 import { FeedbackService } from './feedback.service';
 
@@ -27,6 +32,7 @@ type OwnerRequest = {
   workspace: { id: string };
 };
 type AdminRequest = { user: { id: string } };
+type PublicRequest = { workspaceId: string };
 
 /** Menu Góp ý của Owner (header `x-workspace-id`, chỉ OWNER; STAFF/ADMIN bị chặn). */
 @Controller('feedbacks')
@@ -82,5 +88,54 @@ export class AdminFeedbackController {
     @Body() dto: ReplyFeedbackDto,
   ) {
     return this.service.reply(req.user.id, feedbackId, dto);
+  }
+}
+
+/**
+ * Public API cho website bên thứ ba (header `x-api-key`; nên gọi từ server của
+ * website, không đặt key trong JS trình duyệt). Dữ liệu giới hạn theo workspace
+ * của key và `source` (tên miền) — BR-FEEDBACK-05.
+ */
+@Controller('public/feedbacks')
+export class PublicFeedbackController {
+  constructor(private readonly service: FeedbackService) {}
+
+  @Public()
+  @UseGuards(ApiKeyGuard)
+  @Post()
+  create(@Request() req: PublicRequest, @Body() dto: CreateSiteFeedbackDto) {
+    return this.service.createFromSite(req.workspaceId, dto);
+  }
+
+  @Public()
+  @UseGuards(ApiKeyGuard)
+  @Get()
+  list(
+    @Request() req: PublicRequest,
+    @Query() query: ListSiteFeedbacksQueryDto,
+  ) {
+    return this.service.listForSite(req.workspaceId, query);
+  }
+
+  // Khai báo trước ':feedbackId' để "unread-count" không bị coi là id.
+  @Public()
+  @UseGuards(ApiKeyGuard)
+  @Get('unread-count')
+  unreadCount(
+    @Request() req: PublicRequest,
+    @Query() query: SiteSourceQueryDto,
+  ) {
+    return this.service.countUnreadForSite(req.workspaceId, query.source);
+  }
+
+  @Public()
+  @UseGuards(ApiKeyGuard)
+  @Get(':feedbackId')
+  get(
+    @Request() req: PublicRequest,
+    @Param('feedbackId') feedbackId: string,
+    @Query() query: SiteSourceQueryDto,
+  ) {
+    return this.service.getForSite(req.workspaceId, query.source, feedbackId);
   }
 }

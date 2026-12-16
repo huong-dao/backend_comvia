@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,11 +14,13 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateFeedbackDto,
+  CreateSiteFeedbackDto,
+  FeedbackListQuery,
   FeedbackStatus,
-  ListAdminFeedbacksQueryDto,
-  ListMyFeedbacksQueryDto,
+  ListSiteFeedbacksQueryDto,
   ReplyFeedbackDto,
 } from './dto/feedback.dto';
+import { normalizeFeedbackSource } from './feedback-source.util';
 
 const BASE_SELECT = {
   id: true,
@@ -29,10 +33,15 @@ const BASE_SELECT = {
   createdAt: true,
 } satisfies Prisma.FeedbackSelect;
 
-// Chỉ phía Owner đọc `ownerReadAt`; response Admin không lộ trường này.
+// Mỗi phía chỉ đọc cột "đã đọc" của mình; response không lộ các cột này.
 const OWNER_FEEDBACK_SELECT = {
   ...BASE_SELECT,
   ownerReadAt: true,
+} satisfies Prisma.FeedbackSelect;
+
+const SITE_FEEDBACK_SELECT = {
+  ...BASE_SELECT,
+  siteReadAt: true,
 } satisfies Prisma.FeedbackSelect;
 
 const ADMIN_FEEDBACK_SELECT = {
@@ -43,44 +52,56 @@ const ADMIN_FEEDBACK_SELECT = {
 } satisfies Prisma.FeedbackSelect;
 
 type FeedbackRow = { repliedAt: Date | null };
-type OwnerFeedbackRow = FeedbackRow & { ownerReadAt: Date | null };
 type OwnerRow = Prisma.FeedbackGetPayload<{
   select: typeof OWNER_FEEDBACK_SELECT;
+}>;
+type SiteRow = Prisma.FeedbackGetPayload<{
+  select: typeof SITE_FEEDBACK_SELECT;
 }>;
 type AdminRow = Prisma.FeedbackGetPayload<{
   select: typeof ADMIN_FEEDBACK_SELECT;
 }>;
+type ReadField = 'ownerReadAt' | 'siteReadAt';
 
-// Mọi chỗ ghi `repliedAt` đều xoá `ownerReadAt` và việc đánh dấu đã đọc có
+// Mọi chỗ ghi `repliedAt` đều xoá cả hai cột đã đọc và việc đánh dấu đã đọc có
 // điều kiện theo `repliedAt`, nên điều kiện này tương đương với
-// "repliedAt != null && (ownerReadAt == null || ownerReadAt < repliedAt)".
-const UNREAD_WHERE: Prisma.FeedbackWhereInput = {
-  repliedAt: { not: null },
-  ownerReadAt: null,
+// "repliedAt != null && (readAt == null || readAt < repliedAt)".
+const UNREAD_WHERE: Record<ReadField, Prisma.FeedbackWhereInput> = {
+  ownerReadAt: { repliedAt: { not: null }, ownerReadAt: null },
+  siteReadAt: { repliedAt: { not: null }, siteReadAt: null },
 };
+
+/** Tối đa số góp ý website tạo được mỗi phút cho một workspace (BR-FEEDBACK-05). */
+const SITE_CREATE_LIMIT_PER_MINUTE = 10;
 
 function withStatus<T extends FeedbackRow>(row: T) {
   const status: FeedbackStatus = row.repliedAt ? 'REPLIED' : 'PENDING';
   return { ...row, status };
 }
 
-function isUnread(row: OwnerFeedbackRow) {
-  return (
-    row.repliedAt !== null &&
-    (row.ownerReadAt === null || row.ownerReadAt < row.repliedAt)
-  );
+function isUnread(repliedAt: Date | null, readAt: Date | null) {
+  return repliedAt !== null && (readAt === null || readAt < repliedAt);
 }
 
 /** Item cho Owner: thêm `isUnread`, ẩn `ownerReadAt`. */
-function toOwnerView<T extends OwnerFeedbackRow>(row: T) {
+function toOwnerView(row: OwnerRow) {
   const { ownerReadAt, ...rest } = row;
   return {
     ...withStatus(rest),
-    isUnread: isUnread({ repliedAt: row.repliedAt, ownerReadAt }),
+    isUnread: isUnread(row.repliedAt, ownerReadAt),
   };
 }
 
-/** Góp ý (BR-FEEDBACK-*): Owner gửi một lần, ADMIN trả lời. */
+/** Item cho website (Public API): thêm `isUnread`, ẩn `siteReadAt`. */
+function toSiteView(row: SiteRow) {
+  const { siteReadAt, ...rest } = row;
+  return {
+    ...withStatus(rest),
+    isUnread: isUnread(row.repliedAt, siteReadAt),
+  };
+}
+
+/** Góp ý (BR-FEEDBACK-*): gửi một lần (Owner hoặc website), ADMIN trả lời. */
 @Injectable()
 export class FeedbackService {
   constructor(
@@ -115,11 +136,12 @@ export class FeedbackService {
     return toOwnerView(feedback);
   }
 
-  async listMine(userId: string, query: ListMyFeedbacksQueryDto) {
+  async listMine(userId: string, query: FeedbackListQuery) {
     return this.list(
       { authorId: userId },
       query,
       OWNER_FEEDBACK_SELECT,
+      'ownerReadAt',
       false,
       (row: OwnerRow) => toOwnerView(row),
     );
@@ -128,7 +150,7 @@ export class FeedbackService {
   /** Số góp ý đã được trả lời mà Owner chưa mở xem (badge menu Góp ý). */
   async countUnread(userId: string) {
     const count = await this.prismaService.feedback.count({
-      where: { authorId: userId, ...UNREAD_WHERE },
+      where: { authorId: userId, ...UNREAD_WHERE.ownerReadAt },
     });
     return { count };
   }
@@ -140,25 +162,112 @@ export class FeedbackService {
       select: OWNER_FEEDBACK_SELECT,
     });
     if (!feedback) throw new NotFoundException('Feedback not found');
-    if (!isUnread(feedback)) return toOwnerView(feedback);
 
-    // Điều kiện theo repliedAt đã đọc: nếu Admin vừa sửa trả lời (repliedAt
-    // đổi) thì không ghi đã đọc, Owner vẫn thấy bản mới là chưa đọc.
-    const readAt = new Date();
-    const { count } = await this.prismaService.feedback.updateMany({
-      where: { id: feedbackId, repliedAt: feedback.repliedAt },
-      data: { ownerReadAt: readAt },
-    });
+    const { repliedAt, ownerReadAt } = feedback;
+    if (repliedAt === null || !isUnread(repliedAt, ownerReadAt)) {
+      return toOwnerView(feedback);
+    }
+    const readAt = await this.markRead(feedbackId, repliedAt, 'ownerReadAt');
     return toOwnerView(
-      count > 0 ? { ...feedback, ownerReadAt: readAt } : feedback,
+      readAt ? { ...feedback, ownerReadAt: readAt } : feedback,
     );
+  }
+
+  // ---- Website bên thứ ba (Public API, x-api-key) ---------------------------
+
+  /**
+   * Góp ý của website thuộc danh mục FIRMOPS, `authorId` là Owner của
+   * workspace gắn với API key. Giới hạn tốc độ theo workspace.
+   */
+  async createFromSite(workspaceId: string, dto: CreateSiteFeedbackDto) {
+    const workspace = await this.getActiveWorkspace(workspaceId);
+    const source = normalizeFeedbackSource(dto.source);
+
+    const recent = await this.prismaService.feedback.count({
+      where: {
+        workspaceId,
+        createdAt: { gte: new Date(Date.now() - 60_000) },
+      },
+    });
+    if (recent >= SITE_CREATE_LIMIT_PER_MINUTE) {
+      throw new HttpException(
+        'Too many feedbacks, please retry in a minute',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const feedback = await this.prismaService.feedback.create({
+      data: {
+        category: FeedbackCategory.FIRMOPS,
+        title: dto.title.trim(),
+        content: dto.content.trim(),
+        source,
+        authorId: workspace.ownerUserId,
+        workspaceId,
+      },
+      select: SITE_FEEDBACK_SELECT,
+    });
+    await this.audit(
+      workspace.ownerUserId,
+      AUDIT_ACTIONS.FEEDBACK_CREATED,
+      feedback.id,
+      { category: FeedbackCategory.FIRMOPS, channel: 'public_api', source },
+      workspaceId,
+    );
+    return toSiteView(feedback);
+  }
+
+  async listForSite(workspaceId: string, query: ListSiteFeedbacksQueryDto) {
+    await this.getActiveWorkspace(workspaceId);
+    return this.list(
+      this.siteScope(workspaceId, query.source),
+      query,
+      SITE_FEEDBACK_SELECT,
+      'siteReadAt',
+      false,
+      (row: SiteRow) => toSiteView(row),
+    );
+  }
+
+  /** Số góp ý của `source` đã có trả lời mà website chưa mở xem (badge). */
+  async countUnreadForSite(workspaceId: string, source: string) {
+    await this.getActiveWorkspace(workspaceId);
+    const count = await this.prismaService.feedback.count({
+      where: {
+        ...this.siteScope(workspaceId, source),
+        ...UNREAD_WHERE.siteReadAt,
+      },
+    });
+    return { count };
+  }
+
+  /** Mở chi tiết = đánh dấu đã đọc (phía website) nếu có trả lời chưa đọc. */
+  async getForSite(workspaceId: string, source: string, feedbackId: string) {
+    await this.getActiveWorkspace(workspaceId);
+    const feedback = await this.prismaService.feedback.findFirst({
+      where: { id: feedbackId, ...this.siteScope(workspaceId, source) },
+      select: SITE_FEEDBACK_SELECT,
+    });
+    if (!feedback) throw new NotFoundException('Feedback not found');
+
+    const { repliedAt, siteReadAt } = feedback;
+    if (repliedAt === null || !isUnread(repliedAt, siteReadAt)) {
+      return toSiteView(feedback);
+    }
+    const readAt = await this.markRead(feedbackId, repliedAt, 'siteReadAt');
+    return toSiteView(readAt ? { ...feedback, siteReadAt: readAt } : feedback);
   }
 
   // ---- Admin ---------------------------------------------------------------
 
-  async listForAdmin(query: ListAdminFeedbacksQueryDto) {
-    return this.list({}, query, ADMIN_FEEDBACK_SELECT, true, (row: AdminRow) =>
-      withStatus(row),
+  async listForAdmin(query: FeedbackListQuery) {
+    return this.list(
+      {},
+      query,
+      ADMIN_FEEDBACK_SELECT,
+      null,
+      true,
+      (row: AdminRow) => withStatus(row),
     );
   }
 
@@ -185,8 +294,9 @@ export class FeedbackService {
         reply: dto.reply.trim(),
         repliedAt: new Date(),
         repliedById: adminUserId,
-        // Sửa trả lời = Owner phải được báo chưa đọc lại.
+        // Sửa trả lời = Owner và website đều phải được báo chưa đọc lại.
         ownerReadAt: null,
+        siteReadAt: null,
       },
       select: ADMIN_FEEDBACK_SELECT,
     });
@@ -198,10 +308,55 @@ export class FeedbackService {
 
   // ---- Nội bộ --------------------------------------------------------------
 
+  /** Phạm vi góp ý website xem được: cùng workspace của key, FIRMOPS, đúng source. */
+  private siteScope(
+    workspaceId: string,
+    rawSource: string,
+  ): Prisma.FeedbackWhereInput {
+    return {
+      workspaceId,
+      category: FeedbackCategory.FIRMOPS,
+      source: normalizeFeedbackSource(rawSource),
+    };
+  }
+
+  /**
+   * Ghi đã đọc có điều kiện theo `repliedAt` đã đọc: nếu Admin vừa sửa trả lời
+   * (repliedAt đổi) thì không ghi, bản mới vẫn là chưa đọc. Trả null nếu không ghi.
+   */
+  private async markRead(
+    feedbackId: string,
+    repliedAt: Date,
+    field: ReadField,
+  ): Promise<Date | null> {
+    const readAt = new Date();
+    const { count } = await this.prismaService.feedback.updateMany({
+      where: { id: feedbackId, repliedAt },
+      data:
+        field === 'ownerReadAt'
+          ? { ownerReadAt: readAt }
+          : { siteReadAt: readAt },
+    });
+    return count > 0 ? readAt : null;
+  }
+
+  // Giống các endpoint /public/* khác: workspace không ACTIVE bị từ chối (400).
+  private async getActiveWorkspace(workspaceId: string) {
+    const workspace = await this.prismaService.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { status: true, ownerUserId: true },
+    });
+    if (!workspace || workspace.status !== 'ACTIVE') {
+      throw new BadRequestException('Workspace is not active');
+    }
+    return workspace;
+  }
+
   private async list<Row, Out>(
     scope: Prisma.FeedbackWhereInput,
-    query: ListMyFeedbacksQueryDto,
+    query: FeedbackListQuery,
     select: Prisma.FeedbackSelect,
+    readField: ReadField | null,
     adminView: boolean,
     mapRow: (row: Row) => Out,
   ) {
@@ -214,7 +369,7 @@ export class FeedbackService {
       ...(query.status
         ? { repliedAt: query.status === 'REPLIED' ? { not: null } : null }
         : {}),
-      ...(query.unread ? { AND: [UNREAD_WHERE] } : {}),
+      ...(query.unread && readField ? { AND: [UNREAD_WHERE[readField]] } : {}),
       ...(keyword
         ? {
             OR: [
@@ -245,7 +400,7 @@ export class FeedbackService {
 
   /**
    * COMVIA: nguồn tự dựng "Workspace <tên> · Owner <họ tên> (<email>)" để
-   * client không giả mạo được. FIRMOPS: nguồn là website client gửi lên.
+   * client không giả mạo được. FIRMOPS: nguồn là website (chuẩn hoá về tên miền).
    */
   private async buildSource(
     userId: string,
@@ -260,7 +415,7 @@ export class FeedbackService {
           'website is required for FIRMOPS feedback',
         );
       }
-      return website;
+      return normalizeFeedbackSource(website);
     }
     const [workspace, user] = await Promise.all([
       this.prismaService.workspace.findUnique({
