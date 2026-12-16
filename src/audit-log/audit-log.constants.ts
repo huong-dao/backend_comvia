@@ -32,6 +32,8 @@ export const AUDIT_ACTIONS = {
   TEMPLATE_LIBRARY_ITEM_CREATED: 'template_library_item.created',
   TEMPLATE_LIBRARY_ITEM_UPDATED: 'template_library_item.updated',
   TEMPLATE_LIBRARY_ITEM_DELETED: 'template_library_item.deleted',
+  FEEDBACK_CREATED: 'feedback.created',
+  FEEDBACK_REPLIED: 'feedback.replied',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -53,6 +55,7 @@ export const AUDIT_RESOURCE_TYPES = {
   WORKSPACE_SUBSCRIPTION: 'WorkspaceSubscription',
   TEMPLATE_LIBRARY_CATEGORY: 'TemplateLibraryCategory',
   TEMPLATE_LIBRARY_ITEM: 'TemplateLibraryItem',
+  FEEDBACK: 'Feedback',
 } as const;
 
 export type AuditResourceType =

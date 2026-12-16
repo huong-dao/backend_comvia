@@ -603,3 +603,32 @@ approved --> disabled
 ### Câu hỏi mở (TPLLIB-01)
 
 - "Sửa mẫu tin `DRAFT`" ghi đè toàn bộ field bằng nội dung thư viện hay chỉ field có giá trị: FE quyết, mặc định ghi đè (xem file FE).
+
+## Module 17 — Góp ý (Feedback)
+
+> Thêm 2026-12-16 (PO yêu cầu, FEEDBACK-01). Owner gửi góp ý cho Comvia / Comvia FirmOps; ADMIN xem và trả lời.
+
+### BR-FEEDBACK-01: Quyền truy cập
+
+- `OWNER` của workspace (header `x-workspace-id`, `MemberRole.OWNER`, user `USER`): tạo góp ý và chỉ xem **góp ý do chính mình tạo** (`/feedbacks*`). Member, STAFF, ADMIN không dùng được nhóm endpoint này.
+- `ADMIN`: xem **mọi** góp ý và nhập trả lời (`/admin/feedbacks*`), không cần `x-workspace-id`.
+
+### BR-FEEDBACK-02: Nội dung góp ý bất biến
+
+- Owner chỉ nhập `title`/`content` **một lần khi tạo**. Không có endpoint sửa/xóa góp ý. Không có luồng hội thoại qua lại: mỗi góp ý có tối đa một `reply` của Admin.
+- `category`: `COMVIA` (mặc định) hoặc `FIRMOPS` (Comvia FirmOps).
+
+### BR-FEEDBACK-03: Nguồn (`source`)
+
+- Là text snapshot lúc tạo, không đổi theo dữ liệu gốc. `COMVIA`: server tự dựng `Workspace <tên> · Owner <họ tên> (<email>)` từ workspace trong header + user đăng nhập (client không gửi, không giả mạo được). `FIRMOPS`: là `website` client gửi lên (bắt buộc, ≤255 ký tự).
+
+### BR-FEEDBACK-04: Trả lời và trạng thái
+
+- Trạng thái suy ra từ `repliedAt`: chưa có = `PENDING` (chưa trả lời), có = `REPLIED`.
+- Admin `PUT /admin/feedbacks/:id/reply` ghi `reply`, `repliedAt`, `repliedById`; gọi lại sẽ **sửa** câu trả lời (audit `edited: true`). Owner thấy câu trả lời khi mở chi tiết góp ý.
+- Audit log: `feedback.created`, `feedback.replied`.
+
+### Giả định cần PO xác nhận (FEEDBACK-01)
+
+- Góp ý `FIRMOPS` hiện được tạo qua cùng endpoint Owner với `category=FIRMOPS` + `website`; chưa có endpoint cho website FirmOps tự gửi bằng API key.
+- Owner không được thông báo (email/in-app) khi Admin trả lời; chỉ thấy khi mở menu Góp ý.

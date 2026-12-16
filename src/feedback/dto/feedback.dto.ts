@@ -1,0 +1,79 @@
+import { Type } from 'class-transformer';
+import { FeedbackCategory } from '@prisma/client';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export const FEEDBACK_STATUSES = ['PENDING', 'REPLIED'] as const;
+export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
+
+export class CreateFeedbackDto {
+  // Bỏ trống = COMVIA (góp ý cho chính Comvia từ menu Góp ý).
+  @IsOptional()
+  @IsEnum(FeedbackCategory)
+  category?: FeedbackCategory;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  title!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(5000)
+  content!: string;
+
+  // Bắt buộc khi category = FIRMOPS (website phát sinh góp ý); bỏ qua với
+  // COMVIA vì nguồn do server tự dựng từ workspace + owner.
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  website?: string;
+}
+
+export class ReplyFeedbackDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(5000)
+  reply!: string;
+}
+
+class PagingQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 20;
+
+  @IsOptional()
+  @IsEnum(FeedbackCategory)
+  category?: FeedbackCategory;
+
+  @IsOptional()
+  @IsIn(FEEDBACK_STATUSES)
+  status?: FeedbackStatus;
+
+  // Tìm theo tiêu đề / nội dung (ADMIN còn tìm được theo nguồn).
+  @IsOptional()
+  @IsString()
+  keyword?: string;
+}
+
+export class ListMyFeedbacksQueryDto extends PagingQueryDto {}
+
+export class ListAdminFeedbacksQueryDto extends PagingQueryDto {}

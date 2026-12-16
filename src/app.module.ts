@@ -25,6 +25,7 @@ import { CampaignsModule } from './campaigns/campaigns.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TemplateLibraryModule } from './template-library/template-library.module';
+import { FeedbackModule } from './feedback/feedback.module';
 import pay2sConfig from './config/pay2s.config';
 import zaloConfig from './config/zalo.config';
 import emailConfig from './config/email.config';
@@ -56,6 +57,7 @@ import emailConfig from './config/email.config';
     AnalyticsModule,
     SubscriptionsModule,
     TemplateLibraryModule,
+    FeedbackModule,
   ],
   controllers: [AppController],
   providers: [

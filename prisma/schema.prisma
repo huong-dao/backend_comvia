@@ -52,6 +52,11 @@ enum MemberRole {
   MEMBER
 }
 
+enum FeedbackCategory {
+  COMVIA
+  FIRMOPS
+}
+
 enum WorkspaceMemberStatus {
   ACTIVE
   DISABLED
@@ -79,6 +84,7 @@ model User {
   orders                Order[]
   subscriptionPurchases SubscriptionPurchase[]
   auditLogs             AuditLog[]
+  feedbacks             Feedback[]              @relation("FeedbackAuthor")
   quickChatSessions     QuickChatSession[]      @relation("QuickChatSessionUser")
   quickChatMessages     QuickChatMessage[]      @relation("QuickChatMessageUser")
   quickChatActions      QuickChatAction[]       @relation("QuickChatActionUser")
@@ -1090,4 +1096,29 @@ model TemplateLibraryItem {
   @@index([categoryId])
   @@index([type])
   @@index([createdAt])
+}
+
+// Góp ý (BR-FEEDBACK-*): Owner gửi, ADMIN trả lời. Nội dung góp ý bất biến sau
+// khi tạo; chỉ ADMIN ghi `reply`. `source` là text snapshot lúc tạo (Comvia:
+// workspace + owner; FirmOps: website), không đổi theo dữ liệu gốc.
+model Feedback {
+  id          String           @id @default(cuid())
+  category    FeedbackCategory
+  title       String
+  content     String
+  source      String
+  authorId    String
+  workspaceId String?
+  reply       String?
+  repliedAt   DateTime?
+  repliedById String?
+
+  author User @relation("FeedbackAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId, createdAt])
+  @@index([category, createdAt])
+  @@index([repliedAt])
 }
