@@ -1894,7 +1894,7 @@ Ghi chú bắt buộc cho FE (chi tiết UI + cảnh báo trên form: `FRONTEND_
 
 Owner gửi góp ý, Admin trả lời. **Đặc tả đầy đủ cho FE: [docs/frontend/fe-feedback-2026-12-16.md](frontend/fe-feedback-2026-12-16.md).** Rule: BR-FEEDBACK-01…04.
 
-- Owner (`x-workspace-id`, chỉ OWNER): `POST /feedbacks`, `GET /feedbacks`, `GET /feedbacks/:feedbackId`. Góp ý không sửa/xóa được sau khi tạo.
+- Owner (`x-workspace-id`, chỉ OWNER): `POST /feedbacks`, `GET /feedbacks` (thêm `unread=true`, item có `isUnread`), `GET /feedbacks/unread-count` → `{ count }` (badge menu), `GET /feedbacks/:feedbackId` (mở chi tiết = đánh dấu đã đọc). Góp ý không sửa/xóa được sau khi tạo.
 - Admin: `GET /admin/feedbacks` (lọc `category`, `status`, `keyword`), `GET /admin/feedbacks/:feedbackId`, `PUT /admin/feedbacks/:feedbackId/reply`.
 
 ## 14A) Thư viện mẫu tin (TPLLIB-01)

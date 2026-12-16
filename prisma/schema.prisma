@@ -1112,6 +1112,8 @@ model Feedback {
   reply       String?
   repliedAt   DateTime?
   repliedById String?
+  // Lần cuối Owner mở xem câu trả lời; chưa đọc khi null hoặc < repliedAt.
+  ownerReadAt DateTime?
 
   author User @relation("FeedbackAuthor", fields: [authorId], references: [id], onDelete: Restrict)
 
@@ -1121,4 +1123,5 @@ model Feedback {
   @@index([authorId, createdAt])
   @@index([category, createdAt])
   @@index([repliedAt])
+  @@index([authorId, repliedAt, ownerReadAt])
 }

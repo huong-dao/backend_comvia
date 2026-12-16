@@ -46,6 +46,13 @@ export class FeedbackController {
     return this.service.listMine(req.user.id, query);
   }
 
+  // Khai báo trước ':feedbackId' để "unread-count" không bị coi là id.
+  @Get('unread-count')
+  unreadCount(@Request() req: OwnerRequest) {
+    return this.service.countUnread(req.user.id);
+  }
+
+  /** Mở chi tiết cũng đánh dấu đã đọc (nếu có trả lời chưa đọc). */
   @Get(':feedbackId')
   get(@Request() req: OwnerRequest, @Param('feedbackId') feedbackId: string) {
     return this.service.getMine(req.user.id, feedbackId);

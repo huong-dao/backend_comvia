@@ -1,6 +1,7 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { FeedbackCategory } from '@prisma/client';
 import {
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -74,6 +75,14 @@ class PagingQueryDto {
   keyword?: string;
 }
 
-export class ListMyFeedbacksQueryDto extends PagingQueryDto {}
+export class ListMyFeedbacksQueryDto extends PagingQueryDto {
+  // true = chỉ góp ý đã có trả lời mà Owner chưa đọc (BR-FEEDBACK-04).
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined ? undefined : value === 'true' || value === true,
+  )
+  @IsBoolean()
+  unread?: boolean;
+}
 
 export class ListAdminFeedbacksQueryDto extends PagingQueryDto {}

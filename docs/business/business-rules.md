@@ -627,6 +627,9 @@ approved --> disabled
 - Trạng thái suy ra từ `repliedAt`: chưa có = `PENDING` (chưa trả lời), có = `REPLIED`.
 - Admin `PUT /admin/feedbacks/:id/reply` ghi `reply`, `repliedAt`, `repliedById`; gọi lại sẽ **sửa** câu trả lời (audit `edited: true`). Owner thấy câu trả lời khi mở chi tiết góp ý.
 - Audit log: `feedback.created`, `feedback.replied`.
+- **Chưa đọc (badge menu Góp ý của Owner)** — thêm 2026-12-16: góp ý **chưa đọc** khi `repliedAt != null` và (`ownerReadAt == null` hoặc `ownerReadAt < repliedAt`). `ownerReadAt` là lần cuối Owner mở chi tiết góp ý có trả lời. Admin sửa câu trả lời (`repliedAt` mới) thì góp ý tính là chưa đọc lại: lần ghi trả lời xoá `ownerReadAt`, và việc đánh dấu đã đọc chỉ áp dụng nếu `repliedAt` chưa đổi kể từ lúc Owner mở (tránh ghi đè khi Admin sửa đúng lúc đó).
+- Chỉ **Owner mở chi tiết** (`GET /feedbacks/:id`) mới đánh dấu đã đọc. Admin xem/trả lời, hay Owner xem danh sách, không đánh dấu. Số liệu chỉ đếm góp ý của chính Owner đó, theo user (không theo workspace).
+- Số "chưa trả lời" cho Admin không có endpoint riêng: dùng `meta.total` của `GET /admin/feedbacks?status=PENDING&limit=1`.
 
 ### Giả định cần PO xác nhận (FEEDBACK-01)
 
